@@ -145,13 +145,20 @@ class MapNotificationListener : NotificationListenerService() {
         val extras = notification.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
-        val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
-        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
+        val subCharSeq = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)
+        val bigCharSeq = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+        val subText = subCharSeq?.toString()?.trim().orEmpty()
+        val bigText = bigCharSeq?.toString()?.trim().orEmpty()
 
         val parsedDistance = DistanceParser.parseDistance(title.ifEmpty { bigText })
         val etaSource = subText.ifEmpty { bigText }
         val etaMinutes = DistanceParser.parseEtaMinutes(etaSource)
         val remainingDistanceText = DistanceParser.parseRemainingDistance(etaSource)
+        val trafficResult = TrafficStatusParser.parseFromNotification(
+            subText = subCharSeq,
+            bigText = bigCharSeq,
+            notificationColor = notification.color
+        )
 
         val instruction = text.ifEmpty { title }
         val iconBitmap = extractLargeIconBitmap(notification)
@@ -175,6 +182,8 @@ class MapNotificationListener : NotificationListenerService() {
                 remainingDistanceText = remainingDistanceText,
                 etaText = etaSource,
                 etaMinutes = etaMinutes,
+                trafficLevel = trafficResult.level,
+                trafficDebugHint = trafficResult.debugHint,
                 classifierConfidence = classification.confidence,
                 iconHashHex = classification.dHashHex,
                 updatedAtMs = System.currentTimeMillis()

@@ -49,6 +49,7 @@ import com.tripperbridge.data.preferences.TripperSettings
 import com.tripperbridge.nav.NavigationState
 import com.tripperbridge.nav.NotificationTickerFormatter
 import com.tripperbridge.nav.PodAlertOverlay
+import com.tripperbridge.nav.TrafficLevel
 import com.tripperbridge.ota.OtaCheckState
 import com.tripperbridge.ota.OtaUpdateInfo
 import com.tripperbridge.permissions.PermissionStatus
@@ -274,10 +275,11 @@ fun CockpitScreen(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (navigationState.isNavigating && (navigationState.remainingDistanceText.isNotBlank() || navigationState.etaMinutes > 0)) {
+                if (navigationState.isNavigating && (navigationState.remainingDistanceText.isNotBlank() || navigationState.etaMinutes > 0 || navigationState.trafficLevel != TrafficLevel.UNKNOWN)) {
                     val summaryParts = buildList {
                         if (navigationState.remainingDistanceText.isNotBlank()) add("${navigationState.remainingDistanceText} remaining")
                         if (navigationState.etaMinutes > 0) add("ETA ${navigationState.etaMinutes} min")
+                        if (navigationState.trafficLevel != TrafficLevel.UNKNOWN) add("Traffic: ${navigationState.trafficLevel.label}")
                     }.joinToString(" • ")
                     Text(
                         text = summaryParts,

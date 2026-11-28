@@ -71,6 +71,13 @@ import com.tripperbridge.nav.ManeuverType
 import com.tripperbridge.nav.NavigationState
 import com.tripperbridge.nav.NotificationTickerFormatter
 import com.tripperbridge.nav.PodAlertOverlay
+import com.tripperbridge.nav.TrafficLevel
+import com.tripperbridge.ui.theme.StatusConnectedDark
+import com.tripperbridge.ui.theme.StatusConnectedLight
+import com.tripperbridge.ui.theme.StatusErrorDark
+import com.tripperbridge.ui.theme.StatusErrorLight
+import com.tripperbridge.ui.theme.StatusWarningDark
+import com.tripperbridge.ui.theme.StatusWarningLight
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -119,6 +126,12 @@ fun TripperPodMirror(
     val dialForeground = if (isNightPod) Color(0xFFF4F6F9) else Color(0xFF0F172A)
     val dialMuted = if (isNightPod) Color(0xFFA3AEBE) else Color(0xFF475569)
     val dialAccent = if (isNightPod) Color(0xFFE8923A) else Color(0xFFB85D14)
+    val navAccent = when (navigationState.trafficLevel) {
+        TrafficLevel.CLEAR -> if (isNightPod) StatusConnectedDark else StatusConnectedLight
+        TrafficLevel.MODERATE -> if (isNightPod) StatusWarningDark else StatusWarningLight
+        TrafficLevel.HEAVY -> if (isNightPod) StatusErrorDark else StatusErrorLight
+        TrafficLevel.UNKNOWN -> dialAccent
+    }
     val tickerBg = if (isNightPod) Color(0xFF0C2D48) else Color(0xFFE0F2FE)
     val tickerFg = if (isNightPod) Color(0xFF38BDF8) else Color(0xFF0369A1)
 
@@ -149,12 +162,11 @@ fun TripperPodMirror(
     }
 
     val footerText = when {
-        navigationState.isNavigating && activeAlert != null -> "Restoring nav…"
         navigationState.isNavigating && navigationState.remainingDistanceText.isNotBlank() ->
             "${navigationState.remainingDistanceText} to dest"
         navigationState.isNavigating -> "ETA ${etaClockText.ifBlank { "--" }}"
         activeAlert is PodAlertOverlay.IncomingCall -> "Idle Call Alert"
-        activeAlert is PodAlertOverlay.PhoneNotification -> "Restoring clock…"
+        activeAlert is PodAlertOverlay.PhoneNotification -> "Allowed App Alert"
         activeAlert is PodAlertOverlay.LowBattery -> "Charge phone soon"
         else -> if (isNightPod) "POD DIAL • NIGHT" else "POD DIAL • DAY"
     }
@@ -197,7 +209,7 @@ fun TripperPodMirror(
                 )
                 if (navigationState.isNavigating && proximityFraction > 0f) {
                     drawArc(
-                        color = dialAccent,
+                        color = navAccent,
                         startAngle = -90f,
                         sweepAngle = 360f * proximityFraction,
                         useCenter = false,
@@ -251,7 +263,7 @@ fun TripperPodMirror(
                     ) {
                         ManeuverGlyph(
                             maneuver = navigationState.maneuver,
-                            tint = dialAccent,
+                            tint = navAccent,
                             modifier = Modifier.size(62.dp)
                         )
                         Spacer(Modifier.width(10.dp))
@@ -266,14 +278,20 @@ fun TripperPodMirror(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            if (etaClockText.isNotBlank()) {
+                            val etaWithTraffic = buildList {
+                                if (etaClockText.isNotBlank()) add(etaClockText)
+                                if (navigationState.trafficLevel != TrafficLevel.UNKNOWN) {
+                                    add(navigationState.trafficLevel.label)
+                                }
+                            }.joinToString(" • ")
+                            if (etaWithTraffic.isNotBlank()) {
                                 Text(
-                                    text = etaClockText,
+                                    text = etaWithTraffic,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.SemiBold,
                                         fontFeatureSettings = "tnum"
                                     ),
-                                    color = dialMuted,
+                                    color = if (navigationState.trafficLevel != TrafficLevel.UNKNOWN) navAccent else dialMuted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
