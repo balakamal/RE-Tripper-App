@@ -72,6 +72,7 @@ fun DiagnosticsScreen(
     onClearLogs: () -> Unit
 ) {
     var filterTripperOnly by remember { mutableStateOf(true) }
+    var pairingLogsOnly by remember { mutableStateOf(false) }
     var targetCharUuid by remember { mutableStateOf(TripperProtocolSpec.NAV_WRITE_CHAR_UUID) }
     var hexInput by remember { mutableStateOf("AA 02 01 06 00 FA 01 00 0F 48") }
     var hexError by remember { mutableStateOf<String?>(null) }
@@ -341,20 +342,41 @@ fun DiagnosticsScreen(
         }
 
         // Live TX/RX/SYS Console Header
+        val displayedLogs = if (pairingLogsOnly) {
+            packetLogs.filter {
+                it.direction == PacketLogEntry.Direction.SYS &&
+                    (it.note.contains("PAIRING", ignoreCase = true) ||
+                        it.note.contains("bond", ignoreCase = true) ||
+                        it.note.contains("Connecting", ignoreCase = true) ||
+                        it.note.contains("Connected", ignoreCase = true) ||
+                        it.note.contains("Link lost", ignoreCase = true) ||
+                        it.note.contains("Disconnected", ignoreCase = true))
+            }
+        } else {
+            packetLogs
+        }
+
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Live GATT Hex Stream (${packetLogs.size})", style = MaterialTheme.typography.titleMedium)
-                IconButton(onClick = onClearLogs) {
-                    Icon(Icons.Rounded.Delete, contentDescription = "Clear packet logs")
+                Text("Live GATT Hex Stream (${displayedLogs.size})", style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FilterChip(
+                        selected = pairingLogsOnly,
+                        onClick = { pairingLogsOnly = !pairingLogsOnly },
+                        label = { Text("Pairing only") }
+                    )
+                    IconButton(onClick = onClearLogs) {
+                        Icon(Icons.Rounded.Delete, contentDescription = "Clear packet logs")
+                    }
                 }
             }
         }
 
-        items(packetLogs) { entry ->
+        items(displayedLogs) { entry ->
             val color = when (entry.direction) {
                 PacketLogEntry.Direction.TX -> MaterialTheme.colorScheme.primary
                 PacketLogEntry.Direction.RX -> statusColors.connected

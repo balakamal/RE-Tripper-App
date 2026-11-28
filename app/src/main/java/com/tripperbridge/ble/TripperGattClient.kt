@@ -111,45 +111,64 @@ class TripperGattClient(
     private val bondReceiver = object : BroadcastReceiver() {
         @SuppressLint("MissingPermission")
         override fun onReceive(ctx: Context?, intent: Intent?) {
-            if (intent?.action != BluetoothDevice.ACTION_BOND_STATE_CHANGED) return
-            val device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-                ?: return
-            if (device.address != currentMac) return
-
-            val bondState = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)
-            val prevState = intent.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, BluetoothDevice.BOND_NONE)
-            emitSysLog("Bond state changed for ${device.address}: $prevState -> $bondState")
-
-            when (bondState) {
-                BluetoothDevice.BOND_BONDING -> {
-                    // User is entering the 6-digit PIN from the Tripper Pod; pause connect timeout
-                    connectTimeoutJob?.cancel()
-                    emitSysLog("Pairing in progress — enter 6-digit PIN shown on Tripper Pod")
+            when (intent?.action) {
+                BluetoothDevice.ACTION_PAIRING_REQUEST -> {
+                    val device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                        ?: return
+                    if (device.address != currentMac) return
+                    val variant = intent.getIntExtra(BluetoothDevice.EXTRA_PAIRING_VARIANT, -1)
+                    val variantName = pairingVariantName(variant)
+                    val key = intent.getIntExtra(BluetoothDevice.EXTRA_PAIRING_KEY, -1)
+                    emitSysLog("PAIRING_REQUEST for ${device.address}: variant=$variantName($variant)" +
+                        if (key >= 0) " key=$key" else "")
                 }
-                BluetoothDevice.BOND_BONDED -> {
-                    bondTimeoutJob?.cancel()
-                    val activeGatt = gatt
-                    if (activeGatt != null && _connectionState.value is BleConnectionState.Connected && PermissionHelper.hasBlePermissions(context)) {
-                        scope.launch {
-                            enablePodNotifications(activeGatt)
+                BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
+                    val device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                        ?: return
+                    if (device.address != currentMac) return
+
+                    val bondState = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)
+                    val prevState = intent.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, BluetoothDevice.BOND_NONE)
+                    val reason = intent.getIntExtra("android.bluetooth.device.extra.REASON", -1)
+                    val reasonText = if (reason >= 0) " reason=${unbondReasonName(reason)}($reason)" else ""
+                    emitSysLog("PAIRING bondState ${bondStateName(prevState)}($prevState) -> ${bondStateName(bondState)}($bondState)$reasonText")
+
+                    when (bondState) {
+                        BluetoothDevice.BOND_BONDING -> {
+                            connectTimeoutJob?.cancel()
+                            emitSysLog("PAIRING in progress — enter 6-digit PIN shown on Tripper Pod")
                         }
-                    } else if (!userRequestedDisconnect && currentMac != null) {
-                        scope.launch {
-                            delay(GATT_CLOSE_SETTLE_MS)
-                            if (!userRequestedDisconnect && currentMac == device.address) {
-                                connectInternal(device.address, currentName, useAutoConnect = false)
+                        BluetoothDevice.BOND_BONDED -> {
+                            bondTimeoutJob?.cancel()
+                            val activeGatt = gatt
+                            if (activeGatt != null && _connectionState.value is BleConnectionState.Connected && PermissionHelper.hasBlePermissions(context)) {
+                                scope.launch {
+                                    enablePodNotifications(activeGatt)
+                                }
+                            } else if (!userRequestedDisconnect && currentMac != null && gatt == null) {
+                                scope.launch {
+                                    delay(GATT_CLOSE_SETTLE_MS)
+                                    if (!userRequestedDisconnect && currentMac == device.address) {
+                                        connectInternal(device.address, currentName, useAutoConnect = false)
+                                    }
+                                }
                             }
                         }
-                    }
-                }
-                BluetoothDevice.BOND_NONE -> {
-                    if (prevState == BluetoothDevice.BOND_BONDING && !userRequestedDisconnect) {
-                        bondTimeoutJob?.cancel()
-                        emitSysLog("Pairing failed or cancelled; attempting direct GATT connect")
-                        scope.launch {
-                            delay(GATT_CLOSE_SETTLE_MS)
-                            if (!userRequestedDisconnect && currentMac == device.address) {
-                                connectInternal(device.address, currentName, useAutoConnect = false)
+                        BluetoothDevice.BOND_NONE -> {
+                            if (prevState == BluetoothDevice.BOND_BONDING && !userRequestedDisconnect) {
+                                bondTimeoutJob?.cancel()
+                                // Only trigger a GATT connect if we don't already have an active GATT connection
+                                if (gatt == null) {
+                                    emitSysLog("PAIRING failed/rejected ($reasonText); attempting direct GATT connect without bond")
+                                    scope.launch {
+                                        delay(GATT_CLOSE_SETTLE_MS)
+                                        if (!userRequestedDisconnect && currentMac == device.address && gatt == null) {
+                                            connectInternal(device.address, currentName, useAutoConnect = false)
+                                        }
+                                    }
+                                } else {
+                                    emitSysLog("PAIRING failed/rejected ($reasonText); keeping active GATT link open")
+                                }
                             }
                         }
                     }
@@ -178,9 +197,10 @@ class TripperGattClient(
                     return
                 }
 
-                // Trigger OS bonding if the RE_DISP pod isn't paired yet (shows 6-digit PIN prompt on Classic 350)
-                if (gatt.device.bondState == BluetoothDevice.BOND_NONE) {
-                    emitSysLog("Device $mac not bonded; initiating createBond()")
+                // Only trigger createBond() here if we didn't already attempt bonding this session
+                if (gatt.device.bondState == BluetoothDevice.BOND_NONE && !bondAttemptedThisSession) {
+                    bondAttemptedThisSession = true
+                    emitSysLog("PAIRING: Device $mac not bonded on connect; initiating createBond()")
                     runCatching { gatt.device.createBond() }
                 }
 
@@ -621,11 +641,43 @@ class TripperGattClient(
 
     private fun ensureBondReceiverRegistered() {
         if (bondReceiverRegistered) return
-        val filter = IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+        val filter = IntentFilter().apply {
+            addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+            addAction(BluetoothDevice.ACTION_PAIRING_REQUEST)
+        }
         runCatching {
             context.registerReceiver(bondReceiver, filter, Context.RECEIVER_EXPORTED)
             bondReceiverRegistered = true
         }
+    }
+
+    private fun bondStateName(state: Int): String = when (state) {
+        BluetoothDevice.BOND_NONE -> "BOND_NONE"
+        BluetoothDevice.BOND_BONDING -> "BOND_BONDING"
+        BluetoothDevice.BOND_BONDED -> "BOND_BONDED"
+        else -> "UNKNOWN"
+    }
+
+    private fun unbondReasonName(reason: Int): String = when (reason) {
+        1 -> "AUTH_FAILED"
+        2 -> "AUTH_REJECTED"
+        3 -> "AUTH_CANCELED"
+        4 -> "REMOTE_DEVICE_DOWN"
+        5 -> "DISCOVERY_IN_PROGRESS"
+        6 -> "AUTH_TIMEOUT"
+        7 -> "REPEATED_ATTEMPTS"
+        8 -> "REMOTE_AUTH_CANCELED"
+        9 -> "REMOVED"
+        else -> "OTHER"
+    }
+
+    private fun pairingVariantName(variant: Int): String = when (variant) {
+        BluetoothDevice.PAIRING_VARIANT_PIN -> "PIN"
+        BluetoothDevice.PAIRING_VARIANT_PASSKEY_CONFIRMATION -> "PASSKEY_CONFIRMATION"
+        3 -> "CONSENT"
+        4 -> "DISPLAY_PASSKEY"
+        5 -> "DISPLAY_PIN"
+        else -> "VARIANT_$variant"
     }
 
     private fun emitSysLog(message: String) {
