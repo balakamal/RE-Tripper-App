@@ -19,7 +19,7 @@ private class GitHubReleaseUpdateChecker : UpdateChecker {
 
     override suspend fun checkForUpdate(currentVersionCode: Int): OtaCheckState = withContext(Dispatchers.IO) {
         if (!isSupported) return@withContext OtaCheckState.Disabled
-        val manifestUrl = "https://github.com/${BuildConfig.GITHUB_REPO}/releases/latest/download/version.json"
+        val manifestUrl = "https://github.com/${BuildConfig.GITHUB_REPO}/releases/download/latest/version.json"
         val startedAt = System.currentTimeMillis()
         var statusCode: Int? = null
         var bytesCount = 0L

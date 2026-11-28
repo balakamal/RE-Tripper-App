@@ -8,10 +8,16 @@ import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import com.tripperbridge.permissions.PermissionHelper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 data class ScannedPodDevice(
     val mac: String,
@@ -22,6 +28,11 @@ data class ScannedPodDevice(
 
 class BleScanner(private val context: Context) {
 
+    companion object {
+        private const val SCAN_TIMEOUT_MS = 15_000L
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val bluetoothManager = context.getSystemService(BluetoothManager::class.java)
     private val _devices = MutableStateFlow<List<ScannedPodDevice>>(emptyList())
     val devices: StateFlow<List<ScannedPodDevice>> = _devices.asStateFlow()
@@ -30,6 +41,7 @@ class BleScanner(private val context: Context) {
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
 
     private var activeCallback: ScanCallback? = null
+    private var scanTimeoutJob: Job? = null
 
     @SuppressLint("MissingPermission")
     fun startScan(filterByTripperPrefix: Boolean = true) {
@@ -80,6 +92,12 @@ class BleScanner(private val context: Context) {
         _isScanning.value = true
         runCatching {
             scanner.startScan(filters, settings, callback)
+        }.onSuccess {
+            scanTimeoutJob?.cancel()
+            scanTimeoutJob = scope.launch {
+                delay(SCAN_TIMEOUT_MS)
+                stopScan()
+            }
         }.onFailure {
             _isScanning.value = false
             activeCallback = null
@@ -88,6 +106,8 @@ class BleScanner(private val context: Context) {
 
     @SuppressLint("MissingPermission")
     fun stopScan() {
+        scanTimeoutJob?.cancel()
+        scanTimeoutJob = null
         val cb = activeCallback ?: return
         activeCallback = null
         _isScanning.value = false

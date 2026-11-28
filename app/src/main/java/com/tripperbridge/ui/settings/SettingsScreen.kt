@@ -336,6 +336,7 @@ fun SettingsScreen(
                                 text = when (otaState) {
                                     OtaCheckState.UpToDate -> "Up to date"
                                     OtaCheckState.Checking -> "Checking GitHub Releases…"
+                                    is OtaCheckState.UpdateAvailable -> "Update available: ${otaState.info.versionName}"
                                     is OtaCheckState.Error -> otaState.message
                                     else -> "Ready to check"
                                 },
