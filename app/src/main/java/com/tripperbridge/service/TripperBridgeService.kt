@@ -75,6 +75,8 @@ class TripperBridgeService : Service() {
     private var seq = 0
     private var currentSettings = TripperSettings()
     private var wasConnected = false
+    private var activeExplicitMac: String? = null
+    private var activeExplicitName: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -103,15 +105,16 @@ class TripperBridgeService : Service() {
 
         if (!_isRunning.value) {
             _isRunning.value = true
-            startBridgeLoops(
-                explicitMac = intent?.getStringExtra(EXTRA_MAC),
-                explicitName = intent?.getStringExtra(EXTRA_NAME)
-            )
+            activeExplicitMac = intent?.getStringExtra(EXTRA_MAC)
+            activeExplicitName = intent?.getStringExtra(EXTRA_NAME)
+            startBridgeLoops()
             requestTileRefresh()
         } else {
             val mac = intent?.getStringExtra(EXTRA_MAC)
             val name = intent?.getStringExtra(EXTRA_NAME)
             if (!mac.isNullOrBlank()) {
+                activeExplicitMac = mac
+                activeExplicitName = name
                 val app = application as TripperApplication
                 app.container.gattClient.connect(
                     mac = mac,
@@ -124,7 +127,7 @@ class TripperBridgeService : Service() {
         return START_STICKY
     }
 
-    private fun startBridgeLoops(explicitMac: String?, explicitName: String?) {
+    private fun startBridgeLoops() {
         val container = (application as TripperApplication).container
         alertMonitor.start()
 
@@ -135,8 +138,8 @@ class TripperBridgeService : Service() {
                 alertMonitor.enabled = settings.lowBatteryAlertEnabled
                 container.themeController.start(settings.podThemeMode)
 
-                val targetMac = explicitMac ?: settings.bondedMac
-                val targetName = explicitName ?: settings.bondedName ?: TripperProtocolSpec.DEVICE_NAME_PREFIX
+                val targetMac = activeExplicitMac ?: settings.bondedMac
+                val targetName = activeExplicitName ?: settings.bondedName ?: TripperProtocolSpec.DEVICE_NAME_PREFIX
                 if (!targetMac.isNullOrBlank() &&
                     container.gattClient.connectionState.value is BleConnectionState.Disconnected
                 ) {

@@ -31,6 +31,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +73,15 @@ fun DiagnosticsScreen(
     var hexError by remember { mutableStateOf<String?>(null) }
     val statusColors = LocalTripperStatusColors.current
     val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
+
+    LaunchedEffect(discoveredServices) {
+        val writableChars = discoveredServices
+            .flatMap { it.characteristics }
+            .filter { it.canWrite || it.canWriteNoResponse }
+        if (writableChars.isNotEmpty() && writableChars.none { it.uuid == targetCharUuid }) {
+            targetCharUuid = writableChars.first().uuid
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -213,18 +223,27 @@ fun DiagnosticsScreen(
 
         // Raw Hex Packet Sender & Call/Text Capability Probes
         item {
+            val isConnected = connectionState is BleConnectionState.Connected
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                 shape = RoundedCornerShape(18.dp)
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Raw Hex Sender & Hardware Probes", style = MaterialTheme.typography.titleMedium)
+                    if (!isConnected) {
+                        Text(
+                            text = "Connect to your Tripper Pod above before sending test packets.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = statusColors.warning
+                        )
+                    }
                     OutlinedTextField(
                         value = hexInput,
                         onValueChange = {
                             hexInput = it
                             hexError = null
                         },
+                        enabled = isConnected,
                         label = { Text("Hex Bytes (space-separated)") },
                         isError = hexError != null,
                         supportingText = hexError?.let { err -> { Text(err) } },
@@ -237,6 +256,7 @@ fun DiagnosticsScreen(
                                 hexError = "Enter even-length hex pairs (e.g. AA 01 00)"
                             }
                         },
+                        enabled = isConnected,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
@@ -260,6 +280,7 @@ fun DiagnosticsScreen(
                         ).forEach { (key, label) ->
                             OutlinedButton(
                                 onClick = { onSendPreset(key, targetCharUuid) },
+                                enabled = isConnected,
                                 modifier = Modifier.heightIn(min = 44.dp)
                             ) {
                                 Text(label)
