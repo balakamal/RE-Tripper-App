@@ -52,12 +52,11 @@ sealed interface OtaCheckState {
     data object Checking : OtaCheckState
     data object UpToDate : OtaCheckState
     data class UpdateAvailable(val info: OtaUpdateInfo) : OtaCheckState
-    data class Downloading(val progressPercent: Int) : OtaCheckState
     data class Error(val message: String) : OtaCheckState
 }
 
 interface UpdateChecker {
     val isSupported: Boolean
     suspend fun checkForUpdate(currentVersionCode: Int): OtaCheckState
-    suspend fun downloadAndInstall(context: Context, info: OtaUpdateInfo, onProgress: (Int) -> Unit): Result<Unit>
+    fun openReleaseInBrowser(context: Context, info: OtaUpdateInfo): Result<Unit>
 }

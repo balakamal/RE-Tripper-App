@@ -30,6 +30,18 @@ class PrivacyManifestTest {
                 permissions.any { it.first == "android.permission.REQUEST_INSTALL_PACKAGES" }
             )
         } else {
+            val otaManifest = File(projectDir, "src/githubOta/AndroidManifest.xml")
+            if (otaManifest.exists()) {
+                val otaPerms = extractPermissions(otaManifest).map { it.first }
+                assertFalse(
+                    "githubOta must not request REQUEST_INSTALL_PACKAGES",
+                    otaPerms.contains("android.permission.REQUEST_INSTALL_PACKAGES")
+                )
+                assertFalse(
+                    "githubOta must not request ACCESS_NETWORK_STATE",
+                    otaPerms.contains("android.permission.ACCESS_NETWORK_STATE")
+                )
+            }
             val mergedOfflineManifest = File(
                 projectDir,
                 "build/intermediates/merged_manifests/offlineDebug/processOfflineDebugManifest/AndroidManifest.xml"

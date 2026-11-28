@@ -41,8 +41,24 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            val ksFile = file(System.getenv("TRIPPER_KEYSTORE_PATH") ?: "release.jks")
+            if (ksFile.exists()) {
+                storeFile = ksFile
+                storePassword = System.getenv("TRIPPER_KEYSTORE_PASSWORD") ?: "tripperbridge"
+                keyAlias = System.getenv("TRIPPER_KEY_ALIAS") ?: "tripperbridge"
+                keyPassword = System.getenv("TRIPPER_KEY_PASSWORD") ?: "tripperbridge"
+            }
+        }
+    }
+
     buildTypes {
         release {
+            val ksFile = file(System.getenv("TRIPPER_KEYSTORE_PATH") ?: "release.jks")
+            if (ksFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

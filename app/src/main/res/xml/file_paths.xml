@@ -3,7 +3,4 @@
     <cache-path
         name="exports"
         path="exports/" />
-    <cache-path
-        name="ota_updates"
-        path="ota/" />
 </paths>

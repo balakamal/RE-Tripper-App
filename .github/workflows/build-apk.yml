@@ -36,11 +36,39 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Build GitHub OTA Debug APK, Unit Tests & Lint
+      - name: Prepare Release Signing Keystore
+        shell: bash
+        run: |
+          if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > app/release.jks
+            echo "TRIPPER_KEYSTORE_PATH=release.jks" >> "$GITHUB_ENV"
+            echo "TRIPPER_KEYSTORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+            echo "TRIPPER_KEY_ALIAS=${{ secrets.KEY_ALIAS }}" >> "$GITHUB_ENV"
+            echo "TRIPPER_KEY_PASSWORD=${{ secrets.KEY_PASSWORD }}" >> "$GITHUB_ENV"
+          else
+            keytool -genkeypair -v \
+              -keystore app/release.jks \
+              -alias tripperbridge \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass tripperbridge -keypass tripperbridge \
+              -dname "CN=TripperBridge, O=TripperBridge, C=IN"
+            echo "TRIPPER_KEYSTORE_PATH=release.jks" >> "$GITHUB_ENV"
+            echo "TRIPPER_KEYSTORE_PASSWORD=tripperbridge" >> "$GITHUB_ENV"
+            echo "TRIPPER_KEY_ALIAS=tripperbridge" >> "$GITHUB_ENV"
+            echo "TRIPPER_KEY_PASSWORD=tripperbridge" >> "$GITHUB_ENV"
+            echo "::warning::KEYSTORE_BASE64 secret not set; generated temporary release keystore for this CI run."
+            {
+              echo "### Signing Notice"
+              echo "Set \`KEYSTORE_BASE64\`, \`KEYSTORE_PASSWORD\`, \`KEY_ALIAS\`, and \`KEY_PASSWORD\` in Repository Secrets so all builds share one permanent signing certificate."
+              echo ""
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Build GitHub OTA Release APK, Unit Tests & Lint
         shell: bash
         run: |
           set -o pipefail
-          ./gradlew assembleGithubOtaDebug testGithubOtaDebugUnitTest lintGithubOtaDebug --stacktrace --info --continue 2>&1 | tee build-output.log
+          ./gradlew assembleGithubOtaRelease testGithubOtaDebugUnitTest lintGithubOtaRelease --stacktrace --info --continue 2>&1 | tee build-output.log
 
       - name: Summarize build failures
         if: failure()
@@ -100,11 +128,11 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
-      - name: Stage GitHub OTA APK & release metadata
+      - name: Stage GitHub OTA Release APK & metadata
         if: success()
         shell: bash
         run: |
-          export SHA_OTA=$(sha256sum app/build/outputs/apk/githubOta/debug/app-githubOta-debug.apk | awk '{print $1}')
+          export SHA_OTA=$(sha256sum app/build/outputs/apk/githubOta/release/app-githubOta-release.apk | awk '{print $1}')
           python3 -c '
           import json, os
           run_num = int(os.environ["GITHUB_RUN_NUMBER"])
@@ -113,22 +141,22 @@ jobs:
           data = {
               "versionCode": run_num,
               "versionName": f"1.0.{run_num}-ota",
-              "apkUrl": f"https://github.com/{repo}/releases/download/latest/app-githubOta-debug.apk",
+              "apkUrl": f"https://github.com/{repo}/releases/download/latest/app-githubOta-release.apk",
               "sha256": os.environ["SHA_OTA"],
               "changelog": f"Automated CI build #{run_num} from {sha}"
           }
-          with open("app/build/outputs/apk/githubOta/debug/version.json", "w") as f:
+          with open("app/build/outputs/apk/githubOta/release/version.json", "w") as f:
               json.dump(data, f, indent=2)
           '
 
-      - name: Upload TripperBridge GitHub OTA Debug APK
+      - name: Upload TripperBridge GitHub OTA Release APK
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: TripperBridge-debug-apk
+          name: TripperBridge-release-apk
           path: |
-            app/build/outputs/apk/githubOta/debug/app-githubOta-debug.apk
-            app/build/outputs/apk/githubOta/debug/version.json
+            app/build/outputs/apk/githubOta/release/app-githubOta-release.apk
+            app/build/outputs/apk/githubOta/release/version.json
           retention-days: 14
 
       - name: Publish rolling GitHub Release for OTA updates
@@ -139,13 +167,13 @@ jobs:
         run: |
           if gh release view latest >/dev/null 2>&1; then
             gh release upload latest \
-              app/build/outputs/apk/githubOta/debug/app-githubOta-debug.apk \
-              app/build/outputs/apk/githubOta/debug/version.json \
+              app/build/outputs/apk/githubOta/release/app-githubOta-release.apk \
+              app/build/outputs/apk/githubOta/release/version.json \
               --clobber
           else
             gh release create latest \
-              app/build/outputs/apk/githubOta/debug/app-githubOta-debug.apk \
-              app/build/outputs/apk/githubOta/debug/version.json \
+              app/build/outputs/apk/githubOta/release/app-githubOta-release.apk \
+              app/build/outputs/apk/githubOta/release/version.json \
               --title "TripperBridge Latest CI Build" \
               --notes "Automated rolling CI build (#${GITHUB_RUN_NUMBER}) for GitHub OTA updates." \
               --prerelease

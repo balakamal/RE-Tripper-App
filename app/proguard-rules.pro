@@ -1,2 +1,4 @@
+-keepattributes *Annotation*
 -keep class com.tripperbridge.data.db.** { *; }
+-keep class com.tripperbridge.data.preferences.** { *; }
 -keep class com.tripperbridge.ble.TripperProtocolSpec { *; }

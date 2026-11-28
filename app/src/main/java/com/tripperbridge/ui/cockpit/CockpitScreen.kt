@@ -30,7 +30,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -177,19 +176,8 @@ fun CockpitScreen(
                             onClick = { onInstallOta(otaState.info) },
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
-                            Text("Update")
+                            Text("Download")
                         }
-                    }
-                }
-            }
-            is OtaCheckState.Downloading -> {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Downloading APK update (${otaState.progressPercent}%)", style = MaterialTheme.typography.bodyMedium)
-                        LinearProgressIndicator(
-                            progress = { otaState.progressPercent / 100f },
-                            modifier = Modifier.fillMaxWidth()
-                        )
                     }
                 }
             }

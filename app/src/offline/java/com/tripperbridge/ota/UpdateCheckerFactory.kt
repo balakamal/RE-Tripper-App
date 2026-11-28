@@ -9,10 +9,7 @@ object UpdateCheckerFactory {
         override suspend fun checkForUpdate(currentVersionCode: Int): OtaCheckState =
             OtaCheckState.Disabled
 
-        override suspend fun downloadAndInstall(
-            context: Context,
-            info: OtaUpdateInfo,
-            onProgress: (Int) -> Unit
-        ): Result<Unit> = Result.failure(UnsupportedOperationException("OTA disabled in offline build"))
+        override fun openReleaseInBrowser(context: Context, info: OtaUpdateInfo): Result<Unit> =
+            Result.failure(UnsupportedOperationException("OTA disabled in offline build"))
     }
 }

@@ -275,16 +275,8 @@ class TripperMainViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun installOtaUpdate(info: OtaUpdateInfo) {
-        viewModelScope.launch {
-            _otaState.value = OtaCheckState.Downloading(0)
-            val result = container.updateChecker.downloadAndInstall(getApplication(), info) { pct ->
-                _otaState.value = OtaCheckState.Downloading(pct)
-            }
-            if (result.isFailure) {
-                _otaState.value = OtaCheckState.Error(result.exceptionOrNull()?.message ?: "OTA download failed")
-            } else {
-                _otaState.value = OtaCheckState.UpdateAvailable(info)
-            }
+        container.updateChecker.openReleaseInBrowser(getApplication(), info).onFailure { err ->
+            _otaState.value = OtaCheckState.Error(err.message ?: "Unable to open browser")
         }
     }
 }
