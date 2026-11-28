@@ -49,6 +49,27 @@ jobs:
           {
             echo "# Build Failure Summary"
             echo ""
+            python3 -c '
+          import pathlib, xml.etree.ElementTree as ET
+          p = pathlib.Path("app/build/test-results")
+          xmls = sorted(p.rglob("TEST-*.xml")) if p.exists() else []
+          failures = []
+          for xf in xmls:
+              root = ET.parse(xf).getroot()
+              for tc in root.findall("testcase"):
+                  for tag in ("failure", "error"):
+                      el = tc.find(tag)
+                      if el is not None:
+                          failures.append((tc.attrib.get("classname"), tc.attrib.get("name"), el.attrib.get("message", ""), (el.text or "").strip()))
+          if failures:
+              print("## Failing Unit Tests")
+              for cls, name, msg, trace in failures:
+                  print(f"- **{cls}.{name}**: `{msg}`")
+                  print("```text")
+                  print("\n".join(trace.splitlines()[:20]))
+                  print("```")
+              print("")
+          '
             if [ -f build-output.log ]; then
               echo '```text'
               EXTRACTED=$(awk '
@@ -75,6 +96,7 @@ jobs:
             build-output.log
             build-errors-summary.txt
             app/build/reports/
+            app/build/test-results/
           retention-days: 14
           if-no-files-found: warn
 
@@ -84,21 +106,24 @@ jobs:
         run: |
           mkdir -p app/build/outputs/apk/debug
           cp app/build/outputs/apk/offline/debug/app-offline-debug.apk app/build/outputs/apk/debug/app-debug.apk
-          SHA_OTA=$(sha256sum app/build/outputs/apk/githubOta/debug/app-githubOta-debug.apk | awk '{print $1}')
-          SHA_OFFLINE=$(sha256sum app/build/outputs/apk/offline/debug/app-offline-debug.apk | awk '{print $1}')
-          python3 - <<PY
-          import json
+          export SHA_OTA=$(sha256sum app/build/outputs/apk/githubOta/debug/app-githubOta-debug.apk | awk '{print $1}')
+          export SHA_OFFLINE=$(sha256sum app/build/outputs/apk/offline/debug/app-offline-debug.apk | awk '{print $1}')
+          python3 -c '
+          import json, os
+          run_num = int(os.environ["GITHUB_RUN_NUMBER"])
+          repo = os.environ["GITHUB_REPOSITORY"]
+          sha = os.environ["GITHUB_SHA"][:7]
           data = {
-              "versionCode": int("${GITHUB_RUN_NUMBER}"),
-              "versionName": "1.0.${GITHUB_RUN_NUMBER}-ota",
-              "apkUrl": "https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/app-githubOta-debug.apk",
-              "sha256": "${SHA_OTA}",
-              "offlineSha256": "${SHA_OFFLINE}",
-              "changelog": "Automated CI build #${GITHUB_RUN_NUMBER} from ${GITHUB_SHA:0:7}"
+              "versionCode": run_num,
+              "versionName": f"1.0.{run_num}-ota",
+              "apkUrl": f"https://github.com/{repo}/releases/download/latest/app-githubOta-debug.apk",
+              "sha256": os.environ["SHA_OTA"],
+              "offlineSha256": os.environ["SHA_OFFLINE"],
+              "changelog": f"Automated CI build #{run_num} from {sha}"
           }
           with open("app/build/outputs/apk/debug/version.json", "w") as f:
               json.dump(data, f, indent=2)
-          PY
+          '
 
       - name: Upload TripperBridge Debug APKs
         if: success()
