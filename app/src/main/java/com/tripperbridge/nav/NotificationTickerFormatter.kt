@@ -10,7 +10,7 @@ import com.tripperbridge.data.apps.InstalledAppsProvider
 object NotificationTickerFormatter {
     const val POD_TEXT_LIMIT = 24
     const val IDLE_ALERT_TEXT_LIMIT = 20
-    const val SLIDE_STRIDE_CHARS = 6
+    const val SLIDE_STRIDE_CHARS = 8
     private const val MAX_FULL_TICKER_CHARS = 96
 
     private val REDUNDANT_VERB_PREFIXES = listOf(
