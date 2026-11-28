@@ -17,7 +17,6 @@ import com.tripperbridge.data.apps.InstalledAppInfo
 import com.tripperbridge.data.apps.InstalledAppsProvider
 import com.tripperbridge.data.db.RideEntity
 import com.tripperbridge.data.preferences.PodThemeMode
-import com.tripperbridge.data.preferences.TimeFormatMode
 import com.tripperbridge.data.preferences.TripperSettings
 import com.tripperbridge.nav.DistanceUnit
 import com.tripperbridge.nav.ManeuverType
@@ -257,10 +256,6 @@ class TripperMainViewModel(application: Application) : AndroidViewModel(applicat
 
     fun clearAllowedPackages() {
         viewModelScope.launch { container.preferences.setAllowedPackages(emptySet()) }
-    }
-
-    fun setTimeFormatMode(mode: TimeFormatMode) {
-        viewModelScope.launch { container.preferences.setTimeFormatMode(mode) }
     }
 
     fun setChecksumMode(mode: ChecksumMode) {

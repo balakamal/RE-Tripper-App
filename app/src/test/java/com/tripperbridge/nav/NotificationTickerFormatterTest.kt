@@ -28,29 +28,41 @@ class NotificationTickerFormatterTest {
     }
 
     @Test
-    fun formatsAlertsWithin24AsciiBytes() {
-        val msg = PodAlertOverlay.PhoneNotification(
+    fun formatsAlertsAndSlides1HzWindowsAcrossLongMessages() {
+        val shortMsg = PodAlertOverlay.PhoneNotification(
             packageName = "com.whatsapp",
-            senderOrTitle = "Aarav Sharma",
-            snippet = "Fuel stop ahead near Hosur?",
+            senderOrTitle = "Aarav",
+            snippet = "Fuel stop?",
             appLabel = "WhatsApp"
         )
-        val formattedMsg = NotificationTickerFormatter.formatTickerText(msg)
-        assertTrue(formattedMsg.startsWith("[WA] Aarav"))
-        assertTrue(formattedMsg.length <= NotificationTickerFormatter.POD_TEXT_LIMIT)
-        assertTrue(formattedMsg.all { it.code in 0x20..0x7E })
+        assertEquals("[WA] Aarav: Fuel stop?", NotificationTickerFormatter.formatTickerText(shortMsg))
+        assertEquals(5_000L, NotificationTickerFormatter.suggestedAlertDurationMs(22))
 
-        val call = PodAlertOverlay.IncomingCall(callerName = "Home Landline Number Extended")
-        val formattedCall = NotificationTickerFormatter.formatTickerText(call)
-        assertTrue(formattedCall.startsWith("CALL: "))
-        assertTrue(formattedCall.length <= NotificationTickerFormatter.POD_TEXT_LIMIT)
+        val longMsg = PodAlertOverlay.PhoneNotification(
+            packageName = "com.whatsapp",
+            senderOrTitle = "Aarav",
+            snippet = "Fuel stop at Shell near Silk Board?",
+            appLabel = "WhatsApp"
+        )
+        val full = NotificationTickerFormatter.formatFullTickerText(longMsg)
+        assertEquals("[WA] Aarav: Fuel stop at Shell near Silk Board?", full)
+
+        val step0 = NotificationTickerFormatter.formatTickerText(longMsg, stepIndex = 0)
+        val step1 = NotificationTickerFormatter.formatTickerText(longMsg, stepIndex = 1)
+        val stepEnd = NotificationTickerFormatter.formatTickerText(longMsg, stepIndex = 10)
+
+        assertEquals("[WA] Aarav: Fuel stop at", step0)
+        assertEquals("av: Fuel stop at Shell n", step1)
+        assertTrue(stepEnd.endsWith("Silk Board?"))
+        assertTrue(step0.length <= 24 && step1.length <= 24 && stepEnd.length <= 24)
+        assertTrue(NotificationTickerFormatter.suggestedAlertDurationMs(full.length) > 5_000L)
 
         val batt = PodAlertOverlay.LowBattery(percent = 12)
         assertEquals("BATT 12% LOW", NotificationTickerFormatter.formatTickerText(batt))
     }
 
     @Test
-    fun applyToNavigationPreservesTurnAndDistanceWhileShowingTicker() {
+    fun applyToNavigationPreservesTurnAndDistanceWhileSlidingTicker() {
         val nav = NavigationState(
             isNavigating = true,
             maneuver = ManeuverType.FLYOVER,
@@ -64,19 +76,21 @@ class NotificationTickerFormatterTest {
         val alert = PodAlertOverlay.PhoneNotification(
             packageName = "com.whatsapp",
             senderOrTitle = "Aarav",
-            snippet = "Fuel stop?",
+            snippet = "Fuel stop at Shell near Silk Board?",
             appLabel = "WhatsApp"
         )
 
-        val combined = NotificationTickerFormatter.applyToNavigation(nav, alert)
-        assertEquals(ManeuverType.FLYOVER, combined.maneuver)
-        assertEquals(3500, combined.distanceValueTenths)
-        assertEquals(DistanceUnit.METERS, combined.distanceUnit)
-        assertEquals(13, combined.etaMinutes)
-        assertEquals("6.4 km", combined.remainingDistanceText)
-        assertEquals("[WA] Aarav: Fuel stop?", combined.instructionText)
+        val step0Nav = NotificationTickerFormatter.applyToNavigation(nav, alert, tickerStep = 0)
+        val step1Nav = NotificationTickerFormatter.applyToNavigation(nav, alert, tickerStep = 1)
+        assertEquals(ManeuverType.FLYOVER, step0Nav.maneuver)
+        assertEquals(3500, step0Nav.distanceValueTenths)
+        assertEquals(DistanceUnit.METERS, step0Nav.distanceUnit)
+        assertEquals(13, step0Nav.etaMinutes)
+        assertEquals("6.4 km", step0Nav.remainingDistanceText)
+        assertEquals("[WA] Aarav: Fuel stop at", step0Nav.instructionText)
+        assertEquals("av: Fuel stop at Shell n", step1Nav.instructionText)
 
         val idle = NavigationState(isNavigating = false)
-        assertEquals(idle, NotificationTickerFormatter.applyToNavigation(idle, alert))
+        assertEquals(idle, NotificationTickerFormatter.applyToNavigation(idle, alert, tickerStep = 1))
     }
 }

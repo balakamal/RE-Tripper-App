@@ -46,4 +46,21 @@ class TripperProtocolEncoderTest {
         assertNull(TripperProtocolEncoder.parseHexString("AA 0"))
         assertNull(TripperProtocolEncoder.parseHexString("ZZ 01"))
     }
+
+    @Test
+    fun encodesAlertWithSlidingOverrideBodyUpTo20Bytes() {
+        val alert = com.tripperbridge.nav.PodAlertOverlay.PhoneNotification(
+            packageName = "com.whatsapp",
+            senderOrTitle = "Aarav",
+            snippet = "Fuel stop at Shell near Silk Board?"
+        )
+        val frame = TripperProtocolEncoder.encodeAlert(
+            alert = alert,
+            sequence = 5,
+            checksumMode = ChecksumMode.XOR,
+            overrideBody = "Fuel stop at Shell n"
+        )
+        assertEquals(TripperProtocolSpec.CMD_ALERT, frame[1])
+        assertEquals(20.toByte(), frame[5])
+    }
 }

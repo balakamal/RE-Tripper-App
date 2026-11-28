@@ -40,7 +40,6 @@ import com.tripperbridge.data.apps.InstalledAppInfo
 import com.tripperbridge.data.apps.InstalledAppsProvider
 import com.tripperbridge.data.preferences.PodThemeMode
 import com.tripperbridge.data.preferences.SavedPodDevice
-import com.tripperbridge.data.preferences.TimeFormatMode
 import com.tripperbridge.data.preferences.TripperSettings
 import com.tripperbridge.ota.NetworkCallEntry
 import com.tripperbridge.ota.OtaCheckState
@@ -63,7 +62,6 @@ fun SettingsScreen(
     onOpenBatterySettings: () -> Unit,
     onSetAutoConnect: (Boolean) -> Unit,
     onSetPodThemeMode: (PodThemeMode) -> Unit,
-    onSetTimeFormatMode: (TimeFormatMode) -> Unit,
     onSetThrottle: (Boolean) -> Unit,
     onSetLowBatteryAlert: (Boolean) -> Unit,
     onSetCallAlert: (Boolean) -> Unit,
@@ -252,21 +250,6 @@ fun SettingsScreen(
                                 selected = settings.podThemeMode == mode,
                                 onClick = { onSetPodThemeMode(mode) },
                                 label = { Text(if (mode == PodThemeMode.ALWAYS_DAY) "Always Day" else "Always Night") }
-                            )
-                        }
-                    }
-
-                    Text("Pod Clock Format", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(
-                            TimeFormatMode.SYSTEM_DEFAULT to "System",
-                            TimeFormatMode.HOUR_12 to "12-Hour",
-                            TimeFormatMode.HOUR_24 to "24-Hour"
-                        ).forEach { (mode, label) ->
-                            FilterChip(
-                                selected = settings.timeFormatMode == mode,
-                                onClick = { onSetTimeFormatMode(mode) },
-                                label = { Text(label) }
                             )
                         }
                     }

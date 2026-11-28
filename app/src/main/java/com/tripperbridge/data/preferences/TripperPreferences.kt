@@ -22,12 +22,6 @@ enum class PodThemeMode {
     ALWAYS_NIGHT
 }
 
-enum class TimeFormatMode {
-    SYSTEM_DEFAULT,
-    HOUR_12,
-    HOUR_24
-}
-
 data class SavedPodDevice(
     val mac: String,
     val advertisedName: String,
@@ -83,7 +77,6 @@ data class TripperSettings(
     val callAlertEnabled: Boolean = true,
     val notifMirrorEnabled: Boolean = false,
     val allowedNotifPackages: Set<String> = DEFAULT_ALLOWED_PACKAGES,
-    val timeFormatMode: TimeFormatMode = TimeFormatMode.SYSTEM_DEFAULT,
     val checksumMode: ChecksumMode = ChecksumMode.XOR
 ) {
     val activePod: SavedPodDevice?
@@ -111,7 +104,6 @@ class TripperPreferences(private val context: Context) {
         val CALL_ALERT = booleanPreferencesKey("call_alert")
         val NOTIF_MIRROR = booleanPreferencesKey("notif_mirror")
         val ALLOWED_PACKAGES = stringSetPreferencesKey("allowed_notif_packages")
-        val TIME_FORMAT_MODE = stringPreferencesKey("time_format_mode")
         val CHECKSUM_MODE = stringPreferencesKey("checksum_mode")
     }
 
@@ -139,9 +131,6 @@ class TripperPreferences(private val context: Context) {
             callAlertEnabled = prefs[Keys.CALL_ALERT] ?: true,
             notifMirrorEnabled = prefs[Keys.NOTIF_MIRROR] ?: false,
             allowedNotifPackages = prefs[Keys.ALLOWED_PACKAGES] ?: TripperSettings.DEFAULT_ALLOWED_PACKAGES,
-            timeFormatMode = prefs[Keys.TIME_FORMAT_MODE]
-                ?.let { runCatching { TimeFormatMode.valueOf(it) }.getOrNull() }
-                ?: TimeFormatMode.SYSTEM_DEFAULT,
             checksumMode = prefs[Keys.CHECKSUM_MODE]
                 ?.let { runCatching { ChecksumMode.valueOf(it) }.getOrNull() }
                 ?: ChecksumMode.XOR
@@ -247,10 +236,6 @@ class TripperPreferences(private val context: Context) {
             }
             prefs[Keys.ALLOWED_PACKAGES] = current
         }
-    }
-
-    suspend fun setTimeFormatMode(mode: TimeFormatMode) {
-        context.tripperDataStore.edit { it[Keys.TIME_FORMAT_MODE] = mode.name }
     }
 
     private suspend fun updateBoolean(key: Preferences.Key<Boolean>, value: Boolean) {

@@ -77,14 +77,15 @@ object TripperProtocolEncoder {
     fun encodeAlert(
         alert: PodAlertOverlay,
         sequence: Int,
-        checksumMode: ChecksumMode = ChecksumMode.XOR
+        checksumMode: ChecksumMode = ChecksumMode.XOR,
+        overrideBody: String? = null
     ): ByteArray {
         val alertType = when (alert) {
             is PodAlertOverlay.IncomingCall -> TripperProtocolSpec.ALERT_TYPE_CALL
             is PodAlertOverlay.PhoneNotification -> TripperProtocolSpec.ALERT_TYPE_NOTIFICATION
             is PodAlertOverlay.LowBattery -> TripperProtocolSpec.ALERT_TYPE_LOW_BATTERY
         }
-        val textBytes = alert.displayBody
+        val textBytes = (overrideBody ?: alert.displayBody)
             .replace(Regex("[^\\x20-\\x7E]"), "")
             .take(20)
             .toByteArray(Charsets.US_ASCII)

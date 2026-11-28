@@ -4,10 +4,14 @@ import com.tripperbridge.data.apps.InstalledAppsProvider
 
 /**
  * Formats navigation text and non-interrupting inline notification tickers within
- * RE_DISP's 24-byte US-ASCII payload budget (`CMD_NAV_MANEUVER`).
+ * RE_DISP's 24-byte US-ASCII payload budget (`CMD_NAV_MANEUVER`) with 1 Hz sliding windows
+ * for longer messages.
  */
 object NotificationTickerFormatter {
     const val POD_TEXT_LIMIT = 24
+    const val IDLE_ALERT_TEXT_LIMIT = 20
+    const val SLIDE_STRIDE_CHARS = 6
+    private const val MAX_FULL_TICKER_CHARS = 96
 
     private val REDUNDANT_VERB_PREFIXES = listOf(
         Regex("^(?:take the flyover|take flyover|take the overpass|take overpass)\\s+(?:onto|toward|towards|to)\\s+", RegexOption.IGNORE_CASE),
@@ -62,8 +66,7 @@ object NotificationTickerFormatter {
         return candidate.ifBlank { sanitizeAscii(state.maneuver.label) }.take(maxLength).trimEnd()
     }
 
-    fun formatTickerText(alert: PodAlertOverlay, maxLength: Int = POD_TEXT_LIMIT): String {
-        if (maxLength <= 0) return ""
+    fun formatFullTickerText(alert: PodAlertOverlay): String {
         val raw = when (alert) {
             is PodAlertOverlay.PhoneNotification -> {
                 val tag = InstalledAppsProvider.resolveShortTag(alert.packageName, alert.appLabel)
@@ -84,35 +87,58 @@ object NotificationTickerFormatter {
                 "BATT ${alert.percent}% LOW"
             }
         }
-        return raw.replace(Regex("\\s+"), " ").trim().take(maxLength).trimEnd()
+        return raw.replace(Regex("\\s+"), " ").trim().take(MAX_FULL_TICKER_CHARS).trimEnd()
     }
 
-    fun applyToNavigation(nav: NavigationState, alert: PodAlertOverlay?): NavigationState {
+    fun sliceSlidingWindow(
+        fullText: String,
+        windowSize: Int = POD_TEXT_LIMIT,
+        stepIndex: Int = 0,
+        stride: Int = SLIDE_STRIDE_CHARS
+    ): String {
+        if (windowSize <= 0) return ""
+        val clean = fullText.trim()
+        if (clean.length <= windowSize) return clean
+        val safeStride = stride.coerceAtLeast(1)
+        val maxOffset = clean.length - windowSize
+        val offset = (stepIndex.coerceAtLeast(0) * safeStride).coerceAtMost(maxOffset)
+        return clean.substring(offset, offset + windowSize).trimEnd()
+    }
+
+    fun suggestedAlertDurationMs(
+        fullLength: Int,
+        windowSize: Int = POD_TEXT_LIMIT,
+        stride: Int = SLIDE_STRIDE_CHARS
+    ): Long {
+        if (fullLength <= windowSize) return 5_000L
+        val safeStride = stride.coerceAtLeast(1)
+        val extraShifts = ((fullLength - windowSize) + safeStride - 1) / safeStride
+        // 1s per shift + 2s hold on start/end windows, capped at 9s
+        return (5_000L + (extraShifts - 1).coerceAtLeast(0) * 1_000L).coerceIn(5_000L, 9_000L)
+    }
+
+    fun formatTickerText(
+        alert: PodAlertOverlay,
+        maxLength: Int = POD_TEXT_LIMIT,
+        stepIndex: Int = 0
+    ): String = sliceSlidingWindow(
+        fullText = formatFullTickerText(alert),
+        windowSize = maxLength,
+        stepIndex = stepIndex
+    )
+
+    fun applyToNavigation(
+        nav: NavigationState,
+        alert: PodAlertOverlay?,
+        tickerStep: Int = 0
+    ): NavigationState {
         if (!nav.isNavigating) return nav
         val text = if (alert != null) {
-            formatTickerText(alert)
+            formatTickerText(alert, POD_TEXT_LIMIT, tickerStep)
         } else {
             compactNavigationText(nav)
         }
         return nav.copy(instructionText = text)
-    }
-
-    fun maneuverCueLabel(state: NavigationState): String? = when (state.maneuver) {
-        ManeuverType.FLYOVER -> "FLYOVER"
-        ManeuverType.ROUNDABOUT_EXIT_1 -> "EXIT 1"
-        ManeuverType.ROUNDABOUT_EXIT_2 -> "EXIT 2"
-        ManeuverType.ROUNDABOUT_EXIT_3 -> "EXIT 3"
-        ManeuverType.ROUNDABOUT_EXIT_4 -> "EXIT 4"
-        ManeuverType.U_TURN_LEFT, ManeuverType.U_TURN_RIGHT -> "U-TURN"
-        ManeuverType.REROUTING -> "REROUTING"
-        else -> {
-            val lower = state.instructionText.lowercase()
-            when {
-                "flyover" in lower || "overpass" in lower -> "FLYOVER"
-                "ramp" in lower -> "RAMP"
-                else -> null
-            }
-        }
     }
 
     private fun sanitizeAscii(input: String): String =

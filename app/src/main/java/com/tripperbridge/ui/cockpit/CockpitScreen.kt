@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tripperbridge.ble.BleConnectionState
@@ -49,7 +50,6 @@ import com.tripperbridge.data.preferences.TripperSettings
 import com.tripperbridge.nav.NavigationState
 import com.tripperbridge.nav.NotificationTickerFormatter
 import com.tripperbridge.nav.PodAlertOverlay
-import com.tripperbridge.nav.TrafficLevel
 import com.tripperbridge.ota.OtaCheckState
 import com.tripperbridge.ota.OtaUpdateInfo
 import com.tripperbridge.permissions.PermissionStatus
@@ -212,7 +212,7 @@ fun CockpitScreen(
                     }
                     if (!permissionStatus.notificationListenerEnabled) {
                         Text(
-                            "Enable Notification Access so TripperBridge can read Google Maps turns and caller names locally.",
+                            "Enable Notification Access so TripperBridge can forward Google Maps turns and allowlisted alerts to your Tripper Pod.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -224,20 +224,7 @@ fun CockpitScreen(
             }
         }
 
-        // Signature Centerpiece: Circular Tripper Pod Hardware Mirror
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            TripperPodMirror(
-                navigationState = navigationState,
-                activeAlert = activeAlert,
-                isNightPod = isNightPod,
-                timeFormatMode = settings.timeFormatMode
-            )
-        }
-
-        // Google Maps Source Card
+        // Pocket BLE Bridge Summary Card
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             shape = RoundedCornerShape(20.dp)
@@ -246,14 +233,15 @@ fun CockpitScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "TELEMETRY SOURCE",
+                        "BLE STREAM TO TRIPPER POD",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -264,44 +252,45 @@ fun CockpitScreen(
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
-                Text(
-                    text = if (navigationState.isNavigating) {
-                        navigationState.instructionText.ifBlank { navigationState.maneuver.label }
-                    } else {
-                        activeAlert?.displayBody
-                            ?: "Waiting for Google Maps turn-by-turn notification"
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (navigationState.isNavigating && (navigationState.remainingDistanceText.isNotBlank() || navigationState.etaMinutes > 0 || navigationState.trafficLevel != TrafficLevel.UNKNOWN)) {
-                    val summaryParts = buildList {
-                        if (navigationState.remainingDistanceText.isNotBlank()) add("${navigationState.remainingDistanceText} remaining")
-                        if (navigationState.etaMinutes > 0) add("ETA ${navigationState.etaMinutes} min")
-                        if (navigationState.trafficLevel != TrafficLevel.UNKNOWN) add("Traffic: ${navigationState.trafficLevel.label}")
-                    }.joinToString(" • ")
+
+                if (navigationState.isNavigating) {
                     Text(
-                        text = summaryParts,
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "${navigationState.maneuver.label} • ${navigationState.distanceText.ifBlank { "--" }}",
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Pod 24B text: \"${NotificationTickerFormatter.applyToNavigation(navigationState, activeAlert).instructionText}\"",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (navigationState.remainingDistanceText.isNotBlank() || navigationState.etaMinutes > 0) {
+                        val summaryParts = buildList {
+                            if (navigationState.remainingDistanceText.isNotBlank()) add("${navigationState.remainingDistanceText} remaining")
+                            if (navigationState.etaMinutes > 0) add("ETA ${navigationState.etaMinutes} min")
+                        }.joinToString(" • ")
+                        Text(
+                            text = summaryParts,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    Text(
+                        text = activeAlert?.let { "Idle alert: ${NotificationTickerFormatter.formatFullTickerText(it)}" }
+                            ?: "Pocket Bridge Ready",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = "Keep your phone in your pocket and start Google Maps navigation. Only your ${settings.allowedNotifPackages.size} allowed apps can slide across the pod without interrupting turns.",
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (navigationState.isNavigating && activeAlert != null) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(999.dp)
-                    ) {
-                        Text(
-                            text = "Ticker: ${NotificationTickerFormatter.formatTickerText(activeAlert)}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
-                    }
-                }
+
                 if (settings.bondedMac == null) {
                     TextButton(onClick = onOpenDiagnostics, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text("Pair RE_DISP Pod in Sniffer")
@@ -310,7 +299,7 @@ fun CockpitScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.weight(1f, fill = false))
 
         // Bottom-Anchored Thumb Zone Controls (>= 48dp touch targets)
         Row(

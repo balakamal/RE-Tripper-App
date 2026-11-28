@@ -18,8 +18,6 @@ data class NavigationState(
     val remainingDistanceText: String = "",
     val etaText: String = "",
     val etaMinutes: Int = 0,
-    val trafficLevel: TrafficLevel = TrafficLevel.UNKNOWN,
-    val trafficDebugHint: String = "",
     val classifierConfidence: Float = 0f,
     val iconHashHex: String = "",
     val updatedAtMs: Long = 0L

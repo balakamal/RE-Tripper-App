@@ -186,45 +186,74 @@ class TripperBridgeService : Service() {
             }
         }
 
-        // Periodic overlay expiry check (restores active Maps turn-by-turn nav after 5s notif overlay)
+        val tickerStep = MutableStateFlow(0)
+
+        // Periodic overlay expiry check & 1 Hz BLE ticker window step
         scope.launch {
+            var lastAlertCreatedAt = Long.MIN_VALUE
             while (true) {
                 delay(1_000L)
                 NavigationStateHolder.clearExpiredAlert()
+                val active = NavigationStateHolder.activeAlert.value
+                if (active == null) {
+                    lastAlertCreatedAt = Long.MIN_VALUE
+                    tickerStep.value = 0
+                } else if (active.createdAtMs != lastAlertCreatedAt) {
+                    lastAlertCreatedAt = active.createdAtMs
+                    tickerStep.value = 0
+                } else {
+                    tickerStep.value = tickerStep.value + 1
+                }
             }
         }
 
-        // Navigation + Non-Interrupting Inline Ticker -> 1 Hz Throttler -> BLE GATT Write Queue
+        // Navigation + 1 Hz Sliding Ticker -> Throttler -> BLE GATT Write Queue
         scope.launch {
             var wasShowingIdleAlert = false
+            var lastIdleAlertWindow: String? = null
             combine(
                 NavigationStateHolder.navigationState,
                 NavigationStateHolder.activeAlert,
-                container.gattClient.connectionState
-            ) { nav, alert, conn ->
-                Triple(nav, alert, conn)
-            }.collectLatest { (nav, alert, conn) ->
+                container.gattClient.connectionState,
+                tickerStep
+            ) { nav, alert, conn, step ->
+                listOf(nav, alert, conn, step)
+            }.collectLatest { values ->
+                val nav = values[0] as com.tripperbridge.nav.NavigationState
+                val alert = values[1] as com.tripperbridge.nav.PodAlertOverlay?
+                val conn = values[2] as BleConnectionState
+                val step = values[3] as Int
                 if (conn !is BleConnectionState.Connected) return@collectLatest
 
                 // Only use CMD_ALERT (0x04) when navigation is idle; during active navigation
-                // alerts ride inside CMD_NAV_MANEUVER's 24-byte text ticker without breaking turns.
+                // alerts slide inside CMD_NAV_MANEUVER's 24-byte text ticker without breaking turns.
                 if (alert != null && !nav.isNavigating) {
-                    wasShowingIdleAlert = true
-                    val frame = TripperProtocolEncoder.encodeAlert(
+                    val window = NotificationTickerFormatter.formatTickerText(
                         alert = alert,
-                        sequence = ++seq,
-                        checksumMode = currentSettings.checksumMode
+                        maxLength = NotificationTickerFormatter.IDLE_ALERT_TEXT_LIMIT,
+                        stepIndex = step
                     )
-                    container.gattClient.writePayload(frame, note = "Alert: ${alert.displayTitle}")
+                    if (!wasShowingIdleAlert || window != lastIdleAlertWindow) {
+                        wasShowingIdleAlert = true
+                        lastIdleAlertWindow = window
+                        val frame = TripperProtocolEncoder.encodeAlert(
+                            alert = alert,
+                            sequence = ++seq,
+                            checksumMode = currentSettings.checksumMode,
+                            overrideBody = window
+                        )
+                        container.gattClient.writePayload(frame, note = "Alert: $window")
+                    }
                     return@collectLatest
                 }
 
                 if (wasShowingIdleAlert) {
                     wasShowingIdleAlert = false
+                    lastIdleAlertWindow = null
                     throttler.reset()
                 }
 
-                val effectiveNav = NotificationTickerFormatter.applyToNavigation(nav, alert)
+                val effectiveNav = NotificationTickerFormatter.applyToNavigation(nav, alert, step)
                 val shouldSend = if (currentSettings.throttleEnabled) {
                     throttler.shouldSend(effectiveNav)
                 } else {
@@ -239,7 +268,7 @@ class TripperBridgeService : Service() {
                     )
                     val note = when {
                         effectiveNav.isNavigating && alert != null ->
-                            "${effectiveNav.maneuver.label} ${effectiveNav.distanceText} (${alert.displayTitle})"
+                            "${effectiveNav.maneuver.label} ${effectiveNav.distanceText} | ${effectiveNav.instructionText}"
                         effectiveNav.isNavigating ->
                             "${effectiveNav.maneuver.label} ${effectiveNav.distanceText}"
                         else -> "Clear Pod"

@@ -150,7 +150,6 @@ fun TripperAppScaffold(
                         onOpenBatterySettings = onOpenBatterySettings,
                         onSetAutoConnect = viewModel::setAutoConnect,
                         onSetPodThemeMode = viewModel::setPodThemeMode,
-                        onSetTimeFormatMode = viewModel::setTimeFormatMode,
                         onSetThrottle = viewModel::setThrottleEnabled,
                         onSetLowBatteryAlert = viewModel::setLowBatteryAlert,
                         onSetCallAlert = viewModel::setCallAlert,
