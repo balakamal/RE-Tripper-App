@@ -26,7 +26,9 @@ jobs:
           java-version: "17"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -47,12 +49,21 @@ jobs:
           {
             echo "# Build Failure Summary"
             echo ""
-            echo '```text'
-            awk '
-              /^FAILURE:/ || /^e: / || /Execution failed/ { capture=1; count=0 }
-              capture { print; count++; if (count >= 25 && $0 ~ /^$/) capture=0 }
-            ' build-output.log | head -n 300
-            echo '```'
+            if [ -f build-output.log ]; then
+              echo '```text'
+              EXTRACTED=$(awk '
+                /^FAILURE:/ || /^e: / || /Execution failed/ { capture=1; count=0 }
+                capture { print; count++; if (count >= 25 && $0 ~ /^$/) capture=0 }
+              ' build-output.log | head -n 300)
+              if [ -n "$EXTRACTED" ]; then
+                echo "$EXTRACTED"
+              else
+                tail -n 200 build-output.log
+              fi
+              echo '```'
+            else
+              echo "No \`build-output.log\` was produced because a step prior to Gradle execution failed. Check the failed step output in the job log."
+            fi
           } | tee build-errors-summary.txt >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload failure diagnostic logs
