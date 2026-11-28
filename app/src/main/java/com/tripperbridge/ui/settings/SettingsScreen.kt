@@ -1,0 +1,258 @@
+package com.tripperbridge.ui.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.tripperbridge.BuildConfig
+import com.tripperbridge.ble.ChecksumMode
+import com.tripperbridge.data.preferences.PodThemeMode
+import com.tripperbridge.data.preferences.TripperSettings
+import com.tripperbridge.ota.OtaCheckState
+import com.tripperbridge.permissions.PermissionStatus
+import com.tripperbridge.ui.theme.LocalTripperStatusColors
+
+@Composable
+fun SettingsScreen(
+    settings: TripperSettings,
+    permissionStatus: PermissionStatus,
+    otaState: OtaCheckState,
+    onOpenNotificationListenerSettings: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
+    onSetAutoConnect: (Boolean) -> Unit,
+    onSetPodThemeMode: (PodThemeMode) -> Unit,
+    onSetThrottle: (Boolean) -> Unit,
+    onSetLowBatteryAlert: (Boolean) -> Unit,
+    onSetCallAlert: (Boolean) -> Unit,
+    onSetNotifMirror: (Boolean) -> Unit,
+    onSaveAllowedPackages: (String) -> Unit,
+    onSetChecksumMode: (ChecksumMode) -> Unit,
+    onClearBondedPod: () -> Unit,
+    onCheckOtaUpdate: () -> Unit
+) {
+    val statusColors = LocalTripperStatusColors.current
+    var packagesDraft by remember(settings.allowedNotifPackages) {
+        mutableStateOf(settings.allowedNotifPackages.joinToString(", "))
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Text("Pod & Privacy Settings", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                "Android 14–17 • Samsung One UI Optimization",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        // Permissions & One UI Battery Card
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Permissions & Background Survival", style = MaterialTheme.typography.titleMedium)
+                    PermissionRow("Nearby Devices (BLE)", permissionStatus.bleScanGranted && permissionStatus.bleConnectGranted)
+                    PermissionRow("Post Notifications", permissionStatus.postNotificationsGranted)
+                    PermissionRow("Notification Access (Maps + Calls)", permissionStatus.notificationListenerEnabled)
+                    PermissionRow("One UI Battery Unrestricted", permissionStatus.batteryUnrestricted)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onOpenNotificationListenerSettings, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text("Notification Access")
+                        }
+                        OutlinedButton(onClick = onOpenBatterySettings, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text("Battery Settings")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Smart Pod Automation
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Smart Pod Controls", style = MaterialTheme.typography.titleMedium)
+                    SettingSwitchRow("Auto-Reconnect (autoConnect)", "Keep bonded link ready when ignition starts", settings.autoConnect, onSetAutoConnect)
+                    SettingSwitchRow("1 Hz BLE Throttle", "Protect RE_DISP buffer while flushing turn changes instantly", settings.throttleEnabled, onSetThrottle)
+                    SettingSwitchRow("Caller Name on Pod", "Mirror CATEGORY_CALL caller ID and auto-restore nav", settings.callAlertEnabled, onSetCallAlert)
+                    SettingSwitchRow("Phone Notification Mirroring", "Briefly display allowlisted app notifications (5s)", settings.notifMirrorEnabled, onSetNotifMirror)
+                    SettingSwitchRow("Low Phone Battery Alert", "Warn on pod below 15% phone charge", settings.lowBatteryAlertEnabled, onSetLowBatteryAlert)
+
+                    if (settings.notifMirrorEnabled) {
+                        OutlinedTextField(
+                            value = packagesDraft,
+                            onValueChange = { packagesDraft = it },
+                            label = { Text("Allowed Notification Packages (CSV)") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        TextButton(onClick = { onSaveAllowedPackages(packagesDraft) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text("Save Allowlist")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Day/Night Mode & Checksum
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Pod Dial Theme Mode", style = MaterialTheme.typography.titleMedium)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PodThemeMode.entries.take(2).forEach { mode ->
+                            FilterChip(
+                                selected = settings.podThemeMode == mode,
+                                onClick = { onSetPodThemeMode(mode) },
+                                label = { Text(if (mode == PodThemeMode.AUTO_LIGHT_SENSOR) "Light Sensor" else "Local Clock") }
+                            )
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PodThemeMode.entries.drop(2).forEach { mode ->
+                            FilterChip(
+                                selected = settings.podThemeMode == mode,
+                                onClick = { onSetPodThemeMode(mode) },
+                                label = { Text(if (mode == PodThemeMode.ALWAYS_DAY) "Always Day" else "Always Night") }
+                            )
+                        }
+                    }
+
+                    Text("BLE Checksum Mode", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ChecksumMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = settings.checksumMode == mode,
+                                onClick = { onSetChecksumMode(mode) },
+                                label = { Text(mode.name) }
+                            )
+                        }
+                    }
+
+                    if (settings.bondedMac != null) {
+                        TextButton(onClick = onClearBondedPod, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text("Forget Paired Pod (${settings.bondedMac})", color = statusColors.error)
+                        }
+                    }
+                }
+            }
+        }
+
+        // OTA & Privacy Guarantee
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Security, contentDescription = null, tint = statusColors.connected)
+                        Text(
+                            text = if (BuildConfig.OTA_ENABLED) "GitHub Releases OTA Flavor (${BuildConfig.VERSION_NAME})" else "100% Offline Privacy Sandbox (${BuildConfig.VERSION_NAME})",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
+                    Text(
+                        text = if (BuildConfig.OTA_ENABLED) {
+                            "This build only uses INTERNET to check GitHub Releases (${BuildConfig.GITHUB_REPO}) for signed APK updates. Zero analytics or route data ever leaves your phone."
+                        } else {
+                            "Zero network permissions (INTERNET and ACCESS_NETWORK_STATE removed). All Maps parsing, turn classification, and Room ride logs stay strictly on-device."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (BuildConfig.OTA_ENABLED) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = when (otaState) {
+                                    OtaCheckState.UpToDate -> "Up to date"
+                                    OtaCheckState.Checking -> "Checking GitHub Releases…"
+                                    is OtaCheckState.Error -> otaState.message
+                                    else -> "Ready to check"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedButton(onClick = onCheckOtaUpdate, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text("Check Updates")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionRow(label: String, granted: Boolean) {
+    val statusColors = LocalTripperStatusColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            text = if (granted) "Granted" else "Action Needed",
+            style = MaterialTheme.typography.labelLarge,
+            color = if (granted) statusColors.connected else statusColors.warning
+        )
+    }
+}
+
+@Composable
+private fun SettingSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}

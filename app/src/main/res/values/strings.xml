@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TripperBridge</string>
+    <string name="notification_listener_label">TripperBridge Navigation &amp; Call Listener</string>
+    <string name="tile_label">TripperBridge</string>
+</resources>

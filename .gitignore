@@ -1,0 +1,32 @@
+# Gradle & Build Outputs
+.gradle/
+.kotlin/
+build/
+**/build/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# IDE & Editor Files
+*.iml
+.idea/
+.vscode/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local Config & Keystores
+local.properties
+*.jks
+*.keystore
+
+# Logs & Diagnostics
+*.log
+*.hprof
+build-output.log
+build-errors-summary.txt
+
+# OS Files
+.DS_Store
+Thumbs.db

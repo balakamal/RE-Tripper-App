@@ -1,0 +1,124 @@
+name: Build TripperBridge Debug APK
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Assemble Debug APKs & Run Verification
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Temurin JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Build Debug APKs, Unit Tests & Lint
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew assembleDebug testOfflineDebugUnitTest testGithubOtaDebugUnitTest lintOfflineDebug --stacktrace --info --continue 2>&1 | tee build-output.log
+
+      - name: Summarize build failures
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo "# Build Failure Summary"
+            echo ""
+            echo '```text'
+            awk '
+              /^FAILURE:/ || /^e: / || /Execution failed/ { capture=1; count=0 }
+              capture { print; count++; if (count >= 25 && $0 ~ /^$/) capture=0 }
+            ' build-output.log | head -n 300
+            echo '```'
+          } | tee build-errors-summary.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload failure diagnostic logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-failure-logs
+          path: |
+            build-output.log
+            build-errors-summary.txt
+            app/build/reports/
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Stage primary APK & release metadata
+        if: success()
+        shell: bash
+        run: |
+          mkdir -p app/build/outputs/apk/debug
+          cp app/build/outputs/apk/offline/debug/app-offline-debug.apk app/build/outputs/apk/debug/app-debug.apk
+          SHA_OTA=$(sha256sum app/build/outputs/apk/githubOta/debug/app-githubOta-debug.apk | awk '{print $1}')
+          SHA_OFFLINE=$(sha256sum app/build/outputs/apk/offline/debug/app-offline-debug.apk | awk '{print $1}')
+          python3 - <<PY
+          import json
+          data = {
+              "versionCode": int("${GITHUB_RUN_NUMBER}"),
+              "versionName": "1.0.${GITHUB_RUN_NUMBER}-ota",
+              "apkUrl": "https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/app-githubOta-debug.apk",
+              "sha256": "${SHA_OTA}",
+              "offlineSha256": "${SHA_OFFLINE}",
+              "changelog": "Automated CI build #${GITHUB_RUN_NUMBER} from ${GITHUB_SHA:0:7}"
+          }
+          with open("app/build/outputs/apk/debug/version.json", "w") as f:
+              json.dump(data, f, indent=2)
+          PY
+
+      - name: Upload TripperBridge Debug APKs
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TripperBridge-debug-apk
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/offline/debug/app-offline-debug.apk
+            app/build/outputs/apk/githubOta/debug/app-githubOta-debug.apk
+            app/build/outputs/apk/debug/version.json
+          retention-days: 14
+
+      - name: Publish rolling GitHub Release for OTA updates
+        if: success() && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest \
+              app/build/outputs/apk/githubOta/debug/app-githubOta-debug.apk \
+              app/build/outputs/apk/offline/debug/app-offline-debug.apk \
+              app/build/outputs/apk/debug/version.json \
+              --clobber
+          else
+            gh release create latest \
+              app/build/outputs/apk/githubOta/debug/app-githubOta-debug.apk \
+              app/build/outputs/apk/offline/debug/app-offline-debug.apk \
+              app/build/outputs/apk/debug/version.json \
+              --title "TripperBridge Latest CI Build" \
+              --notes "Automated rolling CI build (#${GITHUB_RUN_NUMBER}) for OTA self-updates and offline sideload." \
+              --prerelease
+          fi

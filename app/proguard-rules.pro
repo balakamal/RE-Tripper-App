@@ -1,0 +1,2 @@
+-keep class com.tripperbridge.data.db.** { *; }
+-keep class com.tripperbridge.ble.TripperProtocolSpec { *; }
