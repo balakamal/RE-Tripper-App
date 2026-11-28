@@ -36,11 +36,11 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Build Debug APKs, Unit Tests & Lint
+      - name: Build GitHub OTA Debug APK, Unit Tests & Lint
         shell: bash
         run: |
           set -o pipefail
-          ./gradlew assembleDebug testOfflineDebugUnitTest testGithubOtaDebugUnitTest lintOfflineDebug --stacktrace --info --continue 2>&1 | tee build-output.log
+          ./gradlew assembleGithubOtaDebug testGithubOtaDebugUnitTest lintGithubOtaDebug --stacktrace --info --continue 2>&1 | tee build-output.log
 
       - name: Summarize build failures
         if: failure()
@@ -100,14 +100,11 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
-      - name: Stage primary APK & release metadata
+      - name: Stage GitHub OTA APK & release metadata
         if: success()
         shell: bash
         run: |
-          mkdir -p app/build/outputs/apk/debug
-          cp app/build/outputs/apk/offline/debug/app-offline-debug.apk app/build/outputs/apk/debug/app-debug.apk
           export SHA_OTA=$(sha256sum app/build/outputs/apk/githubOta/debug/app-githubOta-debug.apk | awk '{print $1}')
-          export SHA_OFFLINE=$(sha256sum app/build/outputs/apk/offline/debug/app-offline-debug.apk | awk '{print $1}')
           python3 -c '
           import json, os
           run_num = int(os.environ["GITHUB_RUN_NUMBER"])
@@ -118,23 +115,20 @@ jobs:
               "versionName": f"1.0.{run_num}-ota",
               "apkUrl": f"https://github.com/{repo}/releases/download/latest/app-githubOta-debug.apk",
               "sha256": os.environ["SHA_OTA"],
-              "offlineSha256": os.environ["SHA_OFFLINE"],
               "changelog": f"Automated CI build #{run_num} from {sha}"
           }
-          with open("app/build/outputs/apk/debug/version.json", "w") as f:
+          with open("app/build/outputs/apk/githubOta/debug/version.json", "w") as f:
               json.dump(data, f, indent=2)
           '
 
-      - name: Upload TripperBridge Debug APKs
+      - name: Upload TripperBridge GitHub OTA Debug APK
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: TripperBridge-debug-apk
           path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/offline/debug/app-offline-debug.apk
             app/build/outputs/apk/githubOta/debug/app-githubOta-debug.apk
-            app/build/outputs/apk/debug/version.json
+            app/build/outputs/apk/githubOta/debug/version.json
           retention-days: 14
 
       - name: Publish rolling GitHub Release for OTA updates
@@ -146,15 +140,13 @@ jobs:
           if gh release view latest >/dev/null 2>&1; then
             gh release upload latest \
               app/build/outputs/apk/githubOta/debug/app-githubOta-debug.apk \
-              app/build/outputs/apk/offline/debug/app-offline-debug.apk \
-              app/build/outputs/apk/debug/version.json \
+              app/build/outputs/apk/githubOta/debug/version.json \
               --clobber
           else
             gh release create latest \
               app/build/outputs/apk/githubOta/debug/app-githubOta-debug.apk \
-              app/build/outputs/apk/offline/debug/app-offline-debug.apk \
-              app/build/outputs/apk/debug/version.json \
+              app/build/outputs/apk/githubOta/debug/version.json \
               --title "TripperBridge Latest CI Build" \
-              --notes "Automated rolling CI build (#${GITHUB_RUN_NUMBER}) for OTA self-updates and offline sideload." \
+              --notes "Automated rolling CI build (#${GITHUB_RUN_NUMBER}) for GitHub OTA updates." \
               --prerelease
           fi

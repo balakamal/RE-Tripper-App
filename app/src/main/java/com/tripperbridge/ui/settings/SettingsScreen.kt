@@ -37,16 +37,21 @@ import com.tripperbridge.ble.ChecksumMode
 import com.tripperbridge.data.preferences.PodThemeMode
 import com.tripperbridge.data.preferences.SavedPodDevice
 import com.tripperbridge.data.preferences.TripperSettings
+import com.tripperbridge.ota.NetworkCallEntry
 import com.tripperbridge.ota.OtaCheckState
 import com.tripperbridge.permissions.PermissionStatus
 import com.tripperbridge.ui.components.RenamePodDialog
 import com.tripperbridge.ui.theme.LocalTripperStatusColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun SettingsScreen(
     settings: TripperSettings,
     permissionStatus: PermissionStatus,
     otaState: OtaCheckState,
+    networkCalls: List<NetworkCallEntry>,
     onOpenNotificationListenerSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     onSetAutoConnect: (Boolean) -> Unit,
@@ -60,9 +65,11 @@ fun SettingsScreen(
     onRenamePod: (mac: String, nickname: String) -> Unit,
     onSelectSavedPod: (mac: String) -> Unit,
     onForgetPod: (mac: String) -> Unit,
-    onCheckOtaUpdate: () -> Unit
+    onCheckOtaUpdate: () -> Unit,
+    onClearNetworkCalls: () -> Unit
 ) {
     val statusColors = LocalTripperStatusColors.current
+    val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
     var packagesDraft by remember(settings.allowedNotifPackages) {
         mutableStateOf(settings.allowedNotifPackages.joinToString(", "))
     }
@@ -264,6 +271,57 @@ fun SettingsScreen(
                             )
                             OutlinedButton(onClick = onCheckOtaUpdate, modifier = Modifier.heightIn(min = 48.dp)) {
                                 Text("Check Updates")
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Network Calls (${networkCalls.size})",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            TextButton(
+                                onClick = onClearNetworkCalls,
+                                enabled = networkCalls.isNotEmpty(),
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Text("Clear")
+                            }
+                        }
+
+                        if (networkCalls.isEmpty()) {
+                            Text(
+                                text = "No network calls recorded in this session.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            networkCalls.forEach { call ->
+                                val ts = timeFmt.format(Date(call.timestampMs))
+                                val statusLabel = call.statusCode?.toString() ?: "ERR"
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "$ts • ${call.method} $statusLabel • ${call.bytesTransferred} B • ${call.durationMs}ms",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (call.statusCode in 200..299) statusColors.connected else statusColors.warning
+                                    )
+                                    Text(
+                                        text = call.url,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = call.outcome,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }

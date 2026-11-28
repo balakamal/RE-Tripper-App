@@ -22,6 +22,8 @@ import com.tripperbridge.nav.NavigationState
 import com.tripperbridge.nav.NavigationStateHolder
 import com.tripperbridge.nav.PodAlertOverlay
 import com.tripperbridge.nav.UnknownIconSnapshot
+import com.tripperbridge.ota.NetworkCallEntry
+import com.tripperbridge.ota.NetworkCallMonitor
 import com.tripperbridge.ota.OtaCheckState
 import com.tripperbridge.ota.OtaUpdateInfo
 import com.tripperbridge.permissions.PermissionHelper
@@ -73,6 +75,7 @@ class TripperMainViewModel(application: Application) : AndroidViewModel(applicat
         if (container.updateChecker.isSupported) OtaCheckState.Idle else OtaCheckState.Disabled
     )
     val otaState: StateFlow<OtaCheckState> = _otaState.asStateFlow()
+    val networkCalls: StateFlow<List<NetworkCallEntry>> = NetworkCallMonitor.calls
 
     init {
         viewModelScope.launch {
@@ -265,6 +268,10 @@ class TripperMainViewModel(application: Application) : AndroidViewModel(applicat
             _otaState.value = OtaCheckState.Checking
             _otaState.value = container.updateChecker.checkForUpdate(BuildConfig.VERSION_CODE)
         }
+    }
+
+    fun clearNetworkCalls() {
+        NetworkCallMonitor.clear()
     }
 
     fun installOtaUpdate(info: OtaUpdateInfo) {

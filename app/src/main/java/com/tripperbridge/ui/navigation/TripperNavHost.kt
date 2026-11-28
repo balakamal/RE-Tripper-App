@@ -58,6 +58,7 @@ fun TripperAppScaffold(
     val isNightPod by viewModel.isNightPod.collectAsStateWithLifecycle()
     val permissionStatus by viewModel.permissionStatus.collectAsStateWithLifecycle()
     val otaState by viewModel.otaState.collectAsStateWithLifecycle()
+    val networkCalls by viewModel.networkCalls.collectAsStateWithLifecycle()
     val scannedDevices by viewModel.scannedDevices.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
     val discoveredServices by viewModel.discoveredServices.collectAsStateWithLifecycle()
@@ -142,6 +143,7 @@ fun TripperAppScaffold(
                         settings = settings,
                         permissionStatus = permissionStatus,
                         otaState = otaState,
+                        networkCalls = networkCalls,
                         onOpenNotificationListenerSettings = onOpenNotificationListenerSettings,
                         onOpenBatterySettings = onOpenBatterySettings,
                         onSetAutoConnect = viewModel::setAutoConnect,
@@ -155,7 +157,8 @@ fun TripperAppScaffold(
                         onRenamePod = viewModel::renamePod,
                         onSelectSavedPod = viewModel::selectSavedPod,
                         onForgetPod = viewModel::forgetPod,
-                        onCheckOtaUpdate = viewModel::checkForOtaUpdate
+                        onCheckOtaUpdate = viewModel::checkForOtaUpdate,
+                        onClearNetworkCalls = viewModel::clearNetworkCalls
                     )
                 }
             }
