@@ -30,3 +30,6 @@ build-errors-summary.txt
 # OS Files
 .DS_Store
 Thumbs.db
+
+#MISC
+docs/

@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.BluetoothConnected
 import androidx.compose.material.icons.rounded.BluetoothSearching
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -28,6 +29,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -35,6 +37,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,6 +52,7 @@ import com.tripperbridge.nav.PodAlertOverlay
 import com.tripperbridge.ota.OtaCheckState
 import com.tripperbridge.ota.OtaUpdateInfo
 import com.tripperbridge.permissions.PermissionStatus
+import com.tripperbridge.ui.components.RenamePodDialog
 import com.tripperbridge.ui.theme.LocalTripperStatusColors
 
 @Composable
@@ -63,9 +70,23 @@ fun CockpitScreen(
     onToggleBridge: () -> Unit,
     onTogglePodThemeQuick: () -> Unit,
     onInstallOta: (OtaUpdateInfo) -> Unit,
+    onRenamePod: (mac: String, nickname: String) -> Unit,
     onOpenDiagnostics: () -> Unit
 ) {
     val statusColors = LocalTripperStatusColors.current
+    var showRenameDialog by remember { mutableStateOf(false) }
+
+    val activePod = settings.activePod
+    if (showRenameDialog && activePod != null) {
+        RenamePodDialog(
+            pod = activePod,
+            onDismiss = { showRenameDialog = false },
+            onConfirm = { nickname ->
+                onRenamePod(activePod.mac, nickname)
+                showRenameDialog = false
+            }
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -82,13 +103,31 @@ fun CockpitScreen(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("TripperBridge", style = MaterialTheme.typography.headlineSmall)
-                Text(
-                    text = settings.bondedName?.let { "Classic 350 • $it" } ?: "No pod paired yet",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = activePod?.let { pod ->
+                            if (pod.nickname.isNotBlank()) "${pod.nickname} • ${pod.advertisedName}" else "Classic 350 • ${pod.advertisedName}"
+                        } ?: "No pod paired yet",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (activePod != null) {
+                        IconButton(
+                            onClick = { showRenameDialog = true },
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "Name paired pod",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
             }
 
             val (pillColor, pillIcon, pillLabel) = when (connectionState) {

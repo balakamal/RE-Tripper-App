@@ -115,6 +115,7 @@ fun TripperAppScaffold(
                         onToggleBridge = viewModel::toggleBridge,
                         onTogglePodThemeQuick = viewModel::togglePodThemeQuick,
                         onInstallOta = viewModel::installOtaUpdate,
+                        onRenamePod = viewModel::renamePod,
                         onOpenDiagnostics = { currentTab = TripperTab.SNIFFER }
                     )
                     TripperTab.SNIFFER -> DiagnosticsScreen(
@@ -151,7 +152,9 @@ fun TripperAppScaffold(
                         onSetNotifMirror = viewModel::setNotifMirror,
                         onSaveAllowedPackages = viewModel::setAllowedPackages,
                         onSetChecksumMode = viewModel::setChecksumMode,
-                        onClearBondedPod = viewModel::clearBondedPod,
+                        onRenamePod = viewModel::renamePod,
+                        onSelectSavedPod = viewModel::selectSavedPod,
+                        onForgetPod = viewModel::forgetPod,
                         onCheckOtaUpdate = viewModel::checkForOtaUpdate
                     )
                 }

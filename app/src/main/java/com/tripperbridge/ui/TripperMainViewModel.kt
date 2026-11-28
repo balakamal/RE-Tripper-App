@@ -107,11 +107,38 @@ class TripperMainViewModel(application: Application) : AndroidViewModel(applicat
         container.bleScanner.stopScan()
     }
 
-    fun selectAndConnectPod(mac: String, name: String) {
+    fun selectAndConnectPod(mac: String, advertisedName: String) {
         container.bleScanner.stopScan()
         viewModelScope.launch {
-            container.preferences.saveBondedDevice(mac, name)
-            TripperBridgeService.startBridge(getApplication(), mac, name)
+            container.preferences.saveBondedDevice(mac, advertisedName)
+            val existingNick = settings.value.savedPods.firstOrNull { it.mac == mac }?.displayName
+            TripperBridgeService.startBridge(getApplication(), mac, existingNick ?: advertisedName)
+        }
+    }
+
+    fun renamePod(mac: String, nickname: String) {
+        viewModelScope.launch {
+            container.preferences.renamePod(mac, nickname)
+        }
+    }
+
+    fun selectSavedPod(mac: String) {
+        viewModelScope.launch {
+            container.preferences.selectActivePod(mac)
+            val pod = settings.value.savedPods.firstOrNull { it.mac == mac } ?: return@launch
+            if (isBridgeRunning.value) {
+                TripperBridgeService.startBridge(getApplication(), pod.mac, pod.displayName)
+            }
+        }
+    }
+
+    fun forgetPod(mac: String) {
+        viewModelScope.launch {
+            val wasActive = settings.value.bondedMac == mac
+            container.preferences.forgetPod(mac)
+            if (wasActive && isBridgeRunning.value) {
+                TripperBridgeService.stopBridge(getApplication())
+            }
         }
     }
 

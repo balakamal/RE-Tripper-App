@@ -10,11 +10,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -32,9 +35,11 @@ import androidx.compose.ui.unit.dp
 import com.tripperbridge.BuildConfig
 import com.tripperbridge.ble.ChecksumMode
 import com.tripperbridge.data.preferences.PodThemeMode
+import com.tripperbridge.data.preferences.SavedPodDevice
 import com.tripperbridge.data.preferences.TripperSettings
 import com.tripperbridge.ota.OtaCheckState
 import com.tripperbridge.permissions.PermissionStatus
+import com.tripperbridge.ui.components.RenamePodDialog
 import com.tripperbridge.ui.theme.LocalTripperStatusColors
 
 @Composable
@@ -52,12 +57,26 @@ fun SettingsScreen(
     onSetNotifMirror: (Boolean) -> Unit,
     onSaveAllowedPackages: (String) -> Unit,
     onSetChecksumMode: (ChecksumMode) -> Unit,
-    onClearBondedPod: () -> Unit,
+    onRenamePod: (mac: String, nickname: String) -> Unit,
+    onSelectSavedPod: (mac: String) -> Unit,
+    onForgetPod: (mac: String) -> Unit,
     onCheckOtaUpdate: () -> Unit
 ) {
     val statusColors = LocalTripperStatusColors.current
     var packagesDraft by remember(settings.allowedNotifPackages) {
         mutableStateOf(settings.allowedNotifPackages.joinToString(", "))
+    }
+    var podBeingRenamed by remember { mutableStateOf<SavedPodDevice?>(null) }
+
+    podBeingRenamed?.let { targetPod ->
+        RenamePodDialog(
+            pod = targetPod,
+            onDismiss = { podBeingRenamed = null },
+            onConfirm = { nickname ->
+                onRenamePod(targetPod.mac, nickname)
+                podBeingRenamed = null
+            }
+        )
     }
 
     LazyColumn(
@@ -166,9 +185,42 @@ fun SettingsScreen(
                         }
                     }
 
-                    if (settings.bondedMac != null) {
-                        TextButton(onClick = onClearBondedPod, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text("Forget Paired Pod (${settings.bondedMac})", color = statusColors.error)
+                    if (settings.savedPods.isNotEmpty()) {
+                        Text("Saved Tripper Pods", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp))
+                        settings.savedPods.forEach { pod ->
+                            val isActive = pod.mac == settings.bondedMac
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (isActive) "${pod.displayName} (Active)" else pod.displayName,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "${pod.advertisedName} • ${pod.mac}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (!isActive) {
+                                    TextButton(
+                                        onClick = { onSelectSavedPod(pod.mac) },
+                                        modifier = Modifier.heightIn(min = 48.dp)
+                                    ) {
+                                        Text("Use")
+                                    }
+                                }
+                                IconButton(onClick = { podBeingRenamed = pod }) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = "Rename ${pod.displayName}")
+                                }
+                                IconButton(onClick = { onForgetPod(pod.mac) }) {
+                                    Icon(Icons.Rounded.Delete, contentDescription = "Forget ${pod.displayName}", tint = statusColors.error)
+                                }
+                            }
                         }
                     }
                 }
