@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material3.Button
@@ -55,6 +56,7 @@ import java.util.UUID
 @Composable
 fun DiagnosticsScreen(
     connectionState: BleConnectionState,
+    bondedMac: String?,
     scannedDevices: List<ScannedPodDevice>,
     isScanning: Boolean,
     discoveredServices: List<DiscoveredServiceInfo>,
@@ -63,6 +65,8 @@ fun DiagnosticsScreen(
     onStartScan: (filterTripperOnly: Boolean) -> Unit,
     onStopScan: () -> Unit,
     onConnectPod: (mac: String, name: String) -> Unit,
+    onDisconnectPod: () -> Unit,
+    onForgetPod: (mac: String) -> Unit,
     onSendRawHex: (hex: String, targetCharUuid: UUID) -> Boolean,
     onSendPreset: (preset: String, targetCharUuid: UUID) -> Unit,
     onClearLogs: () -> Unit
@@ -104,6 +108,34 @@ fun DiagnosticsScreen(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (connectionState !is BleConnectionState.Disconnected || bondedMac != null) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (connectionState !is BleConnectionState.Disconnected) {
+                        OutlinedButton(
+                            onClick = onDisconnectPod,
+                            modifier = Modifier.heightIn(min = 44.dp)
+                        ) {
+                            Icon(Icons.Rounded.LinkOff, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Delink")
+                        }
+                    }
+                    if (bondedMac != null) {
+                        OutlinedButton(
+                            onClick = { onForgetPod(bondedMac) },
+                            modifier = Modifier.heightIn(min = 44.dp)
+                        ) {
+                            Icon(Icons.Rounded.Delete, contentDescription = null, tint = statusColors.error)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Delete Device", color = statusColors.error)
+                        }
+                    }
+                }
+            }
         }
 
         // BLE Scanner Card

@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.BluetoothConnected
 import androidx.compose.material.icons.rounded.BluetoothSearching
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.LightMode
@@ -72,6 +73,7 @@ fun CockpitScreen(
     onTogglePodThemeQuick: () -> Unit,
     onInstallOta: (OtaUpdateInfo) -> Unit,
     onRenamePod: (mac: String, nickname: String) -> Unit,
+    onForgetPod: (mac: String) -> Unit,
     onOpenDiagnostics: () -> Unit
 ) {
     val statusColors = LocalTripperStatusColors.current
@@ -124,6 +126,17 @@ fun CockpitScreen(
                                 imageVector = Icons.Rounded.Edit,
                                 contentDescription = "Name paired pod",
                                 tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { onForgetPod(activePod.mac) },
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Delete,
+                                contentDescription = "Delink and delete paired pod",
+                                tint = statusColors.error,
                                 modifier = Modifier.size(16.dp)
                             )
                         }

@@ -118,10 +118,12 @@ fun TripperAppScaffold(
                         onTogglePodThemeQuick = viewModel::togglePodThemeQuick,
                         onInstallOta = viewModel::installOtaUpdate,
                         onRenamePod = viewModel::renamePod,
+                        onForgetPod = viewModel::forgetPod,
                         onOpenDiagnostics = { currentTab = TripperTab.SNIFFER }
                     )
                     TripperTab.SNIFFER -> DiagnosticsScreen(
                         connectionState = connectionState,
+                        bondedMac = settings.bondedMac,
                         scannedDevices = scannedDevices,
                         isScanning = isScanning,
                         discoveredServices = discoveredServices,
@@ -130,6 +132,8 @@ fun TripperAppScaffold(
                         onStartScan = viewModel::startScan,
                         onStopScan = viewModel::stopScan,
                         onConnectPod = viewModel::selectAndConnectPod,
+                        onDisconnectPod = viewModel::disconnectPod,
+                        onForgetPod = viewModel::forgetPod,
                         onSendRawHex = viewModel::sendRawHex,
                         onSendPreset = viewModel::sendProbePreset,
                         onClearLogs = viewModel::clearPacketLogs

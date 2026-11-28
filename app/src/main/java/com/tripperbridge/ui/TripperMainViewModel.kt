@@ -141,12 +141,22 @@ class TripperMainViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun disconnectPod() {
+        container.gattClient.disconnect()
+        if (isBridgeRunning.value) {
+            TripperBridgeService.stopBridge(getApplication())
+        }
+    }
+
     fun forgetPod(mac: String) {
         viewModelScope.launch {
             val wasActive = settings.value.bondedMac == mac
             container.preferences.forgetPod(mac)
-            if (wasActive && isBridgeRunning.value) {
-                TripperBridgeService.stopBridge(getApplication())
+            if (wasActive) {
+                container.gattClient.disconnect()
+                if (isBridgeRunning.value) {
+                    TripperBridgeService.stopBridge(getApplication())
+                }
             }
         }
     }
@@ -154,6 +164,7 @@ class TripperMainViewModel(application: Application) : AndroidViewModel(applicat
     fun clearBondedPod() {
         viewModelScope.launch {
             container.preferences.clearBondedDevice()
+            container.gattClient.disconnect()
             TripperBridgeService.stopBridge(getApplication())
         }
     }
