@@ -56,8 +56,16 @@ object TurnIconClassifier {
             }
         }
 
-        // Refine roundabout exit or explicit text instructions when available
+        // Refine roundabout exit, flyover, or explicit text instructions when available
         val finalManeuver = when {
+            hintManeuver == ManeuverType.FLYOVER && (
+                bestScore < 0.72f ||
+                    bestType == ManeuverType.STRAIGHT ||
+                    bestType == ManeuverType.SLIGHT_LEFT ||
+                    bestType == ManeuverType.SLIGHT_RIGHT ||
+                    bestType == ManeuverType.FORK_LEFT ||
+                    bestType == ManeuverType.FORK_RIGHT
+                ) -> ManeuverType.FLYOVER
             hintManeuver != null && (
                 bestScore < 0.58f ||
                     (hintManeuver.name.startsWith("ROUNDABOUT_EXIT") &&
@@ -101,6 +109,7 @@ object TurnIconClassifier {
             }
             "sharp left" in lower -> ManeuverType.SHARP_LEFT
             "sharp right" in lower -> ManeuverType.SHARP_RIGHT
+            "flyover" in lower || "overpass" in lower || "elevated" in lower || "take the ramp" in lower || "take ramp" in lower -> ManeuverType.FLYOVER
             "slight left" in lower || "bear left" in lower -> ManeuverType.SLIGHT_LEFT
             "slight right" in lower || "bear right" in lower -> ManeuverType.SLIGHT_RIGHT
             "keep left" in lower || "fork left" in lower -> ManeuverType.FORK_LEFT
@@ -310,6 +319,13 @@ object TurnIconClassifier {
             line(16, 16, 16, 5, 2.2f)
             line(16, 5, 11, 10, 1.9f)
             line(16, 5, 21, 10, 1.9f)
+        },
+        ManeuverType.FLYOVER to canvas {
+            line(5, 26, 26, 26, 1.8f)
+            line(6, 22, 16, 12, 2.1f)
+            line(16, 12, 25, 7, 2.1f)
+            line(25, 7, 19, 6, 1.9f)
+            line(25, 7, 23, 13, 1.9f)
         },
         ManeuverType.DESTINATION to canvas {
             line(9, 28, 9, 6, 2.0f)

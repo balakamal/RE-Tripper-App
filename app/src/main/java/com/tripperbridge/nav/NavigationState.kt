@@ -15,6 +15,7 @@ data class NavigationState(
     val distanceValueTenths: Int = 0, // e.g., 250 m -> 2500 tenths, 1.4 km -> 14 tenths
     val distanceUnit: DistanceUnit = DistanceUnit.NONE,
     val instructionText: String = "",
+    val remainingDistanceText: String = "",
     val etaText: String = "",
     val etaMinutes: Int = 0,
     val classifierConfidence: Float = 0f,

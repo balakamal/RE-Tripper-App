@@ -34,4 +34,12 @@ class DistanceParserTest {
         assertEquals(75, DistanceParser.parseEtaMinutes("1 hr 15 min • 48 km"))
         assertEquals(0, DistanceParser.parseEtaMinutes(null))
     }
+
+    @Test
+    fun parsesRemainingDestinationDistanceFromSubText() {
+        assertEquals("4.2 km", DistanceParser.parseRemainingDistance("15 min • 4.2 km • 15:18"))
+        assertEquals("48 km", DistanceParser.parseRemainingDistance("1 hr 15 min • 48 km"))
+        assertEquals("", DistanceParser.parseRemainingDistance("15 min • 15:18"))
+        assertEquals("", DistanceParser.parseRemainingDistance(null))
+    }
 }

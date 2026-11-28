@@ -13,8 +13,11 @@ import com.tripperbridge.ble.DiscoveredServiceInfo
 import com.tripperbridge.ble.PacketLogEntry
 import com.tripperbridge.ble.ScannedPodDevice
 import com.tripperbridge.ble.TripperProtocolSpec
+import com.tripperbridge.data.apps.InstalledAppInfo
+import com.tripperbridge.data.apps.InstalledAppsProvider
 import com.tripperbridge.data.db.RideEntity
 import com.tripperbridge.data.preferences.PodThemeMode
+import com.tripperbridge.data.preferences.TimeFormatMode
 import com.tripperbridge.data.preferences.TripperSettings
 import com.tripperbridge.nav.DistanceUnit
 import com.tripperbridge.nav.ManeuverType
@@ -30,6 +33,7 @@ import com.tripperbridge.permissions.PermissionHelper
 import com.tripperbridge.permissions.PermissionStatus
 import com.tripperbridge.protocol.TripperProtocolEncoder
 import com.tripperbridge.service.TripperBridgeService
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -76,6 +80,9 @@ class TripperMainViewModel(application: Application) : AndroidViewModel(applicat
     )
     val otaState: StateFlow<OtaCheckState> = _otaState.asStateFlow()
     val networkCalls: StateFlow<List<NetworkCallEntry>> = NetworkCallMonitor.calls
+
+    private val _installedApps = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
+    val installedApps: StateFlow<List<InstalledAppInfo>> = _installedApps.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -232,6 +239,28 @@ class TripperMainViewModel(application: Application) : AndroidViewModel(applicat
     fun setAllowedPackages(rawCsv: String) {
         val parsed = rawCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
         viewModelScope.launch { container.preferences.setAllowedPackages(parsed) }
+    }
+
+    fun loadInstalledApps() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val loaded = InstalledAppsProvider.loadInstalledApps(
+                context = getApplication(),
+                currentlyAllowed = settings.value.allowedNotifPackages
+            )
+            _installedApps.value = loaded
+        }
+    }
+
+    fun toggleAllowedPackage(packageName: String) {
+        viewModelScope.launch { container.preferences.toggleAllowedPackage(packageName) }
+    }
+
+    fun clearAllowedPackages() {
+        viewModelScope.launch { container.preferences.setAllowedPackages(emptySet()) }
+    }
+
+    fun setTimeFormatMode(mode: TimeFormatMode) {
+        viewModelScope.launch { container.preferences.setTimeFormatMode(mode) }
     }
 
     fun setChecksumMode(mode: ChecksumMode) {

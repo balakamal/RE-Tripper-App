@@ -41,4 +41,9 @@ object DistanceParser {
         val mins = match.groupValues[2].toIntOrNull() ?: 0
         return (hours * 60 + mins).coerceAtLeast(0)
     }
+
+    fun parseRemainingDistance(subText: String?): String {
+        if (subText.isNullOrBlank()) return ""
+        return distanceRegex.find(subText)?.value?.trim().orEmpty()
+    }
 }

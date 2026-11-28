@@ -22,6 +22,7 @@ class TurnIconClassifierTest {
             ManeuverType.FORK_LEFT,
             ManeuverType.FORK_RIGHT,
             ManeuverType.MERGE,
+            ManeuverType.FLYOVER,
             ManeuverType.DESTINATION
         )
 
@@ -38,5 +39,12 @@ class TurnIconClassifierTest {
         val roundaboutMask = TurnIconClassifier.renderTemplateForTest(ManeuverType.ROUNDABOUT_GENERIC)
         val result = TurnIconClassifier.classifyMask(roundaboutMask, "At the roundabout, take the 2nd exit")
         assertEquals(ManeuverType.ROUNDABOUT_EXIT_2, result.maneuver)
+    }
+
+    @Test
+    fun detectsFlyoverFromInstructionText() {
+        val straightMask = TurnIconClassifier.renderTemplateForTest(ManeuverType.STRAIGHT)
+        val result = TurnIconClassifier.classifyMask(straightMask, "Take the flyover onto Hosur Road")
+        assertEquals(ManeuverType.FLYOVER, result.maneuver)
     }
 }

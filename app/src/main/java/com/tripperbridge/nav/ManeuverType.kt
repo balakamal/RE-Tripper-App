@@ -23,6 +23,7 @@ enum class ManeuverType(val code: Byte, val label: String) {
     FORK_LEFT(0x20, "Keep left at fork"),
     FORK_RIGHT(0x21, "Keep right at fork"),
     MERGE(0x22, "Merge"),
+    FLYOVER(0x23, "Take flyover"),
     DESTINATION(0x30, "Destination"),
     REROUTING(0x31, "Rerouting"),
     UNKNOWN(0x7F, "Unknown turn")

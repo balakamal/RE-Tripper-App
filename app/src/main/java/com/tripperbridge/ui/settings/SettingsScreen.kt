@@ -20,26 +20,32 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.tripperbridge.BuildConfig
 import com.tripperbridge.ble.ChecksumMode
+import com.tripperbridge.data.apps.InstalledAppInfo
+import com.tripperbridge.data.apps.InstalledAppsProvider
 import com.tripperbridge.data.preferences.PodThemeMode
 import com.tripperbridge.data.preferences.SavedPodDevice
+import com.tripperbridge.data.preferences.TimeFormatMode
 import com.tripperbridge.data.preferences.TripperSettings
 import com.tripperbridge.ota.NetworkCallEntry
 import com.tripperbridge.ota.OtaCheckState
 import com.tripperbridge.permissions.PermissionStatus
+import com.tripperbridge.ui.components.AllowedAppsPickerDialog
 import com.tripperbridge.ui.components.RenamePodDialog
 import com.tripperbridge.ui.theme.LocalTripperStatusColors
 import java.text.SimpleDateFormat
@@ -52,15 +58,19 @@ fun SettingsScreen(
     permissionStatus: PermissionStatus,
     otaState: OtaCheckState,
     networkCalls: List<NetworkCallEntry>,
+    installedApps: List<InstalledAppInfo>,
     onOpenNotificationListenerSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     onSetAutoConnect: (Boolean) -> Unit,
     onSetPodThemeMode: (PodThemeMode) -> Unit,
+    onSetTimeFormatMode: (TimeFormatMode) -> Unit,
     onSetThrottle: (Boolean) -> Unit,
     onSetLowBatteryAlert: (Boolean) -> Unit,
     onSetCallAlert: (Boolean) -> Unit,
     onSetNotifMirror: (Boolean) -> Unit,
-    onSaveAllowedPackages: (String) -> Unit,
+    onRefreshInstalledApps: () -> Unit,
+    onToggleAllowedPackage: (String) -> Unit,
+    onClearAllowedPackages: () -> Unit,
     onSetChecksumMode: (ChecksumMode) -> Unit,
     onRenamePod: (mac: String, nickname: String) -> Unit,
     onSelectSavedPod: (mac: String) -> Unit,
@@ -68,12 +78,25 @@ fun SettingsScreen(
     onCheckOtaUpdate: () -> Unit,
     onClearNetworkCalls: () -> Unit
 ) {
+    val context = LocalContext.current
     val statusColors = LocalTripperStatusColors.current
     val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
-    var packagesDraft by remember(settings.allowedNotifPackages) {
-        mutableStateOf(settings.allowedNotifPackages.joinToString(", "))
-    }
+    var showAppPicker by remember { mutableStateOf(false) }
     var podBeingRenamed by remember { mutableStateOf<SavedPodDevice?>(null) }
+
+    LaunchedEffect(Unit) {
+        onRefreshInstalledApps()
+    }
+
+    if (showAppPicker) {
+        AllowedAppsPickerDialog(
+            installedApps = installedApps,
+            allowedPackages = settings.allowedNotifPackages,
+            onTogglePackage = onToggleAllowedPackage,
+            onClearAll = onClearAllowedPackages,
+            onDismiss = { showAppPicker = false }
+        )
+    }
 
     podBeingRenamed?.let { targetPod ->
         RenamePodDialog(
@@ -135,19 +158,71 @@ fun SettingsScreen(
                     Text("Smart Pod Controls", style = MaterialTheme.typography.titleMedium)
                     SettingSwitchRow("Auto-Reconnect (autoConnect)", "Keep bonded link ready when ignition starts", settings.autoConnect, onSetAutoConnect)
                     SettingSwitchRow("1 Hz BLE Throttle", "Protect RE_DISP buffer while flushing turn changes instantly", settings.throttleEnabled, onSetThrottle)
-                    SettingSwitchRow("Caller Name on Pod", "Mirror CATEGORY_CALL caller ID and auto-restore nav", settings.callAlertEnabled, onSetCallAlert)
-                    SettingSwitchRow("Phone Notification Mirroring", "Briefly display allowlisted app notifications (5s)", settings.notifMirrorEnabled, onSetNotifMirror)
-                    SettingSwitchRow("Low Phone Battery Alert", "Warn on pod below 15% phone charge", settings.lowBatteryAlertEnabled, onSetLowBatteryAlert)
+                    SettingSwitchRow(
+                        title = "Caller Name on Pod",
+                        subtitle = "Show native Phone calls & allowlisted app calls without interrupting navigation",
+                        checked = settings.callAlertEnabled,
+                        onCheckedChange = onSetCallAlert
+                    )
+                    SettingSwitchRow(
+                        title = "Phone Notification Mirroring",
+                        subtitle = "Show selected apps as an inline 5s ticker without interrupting turn-by-turn navigation",
+                        checked = settings.notifMirrorEnabled,
+                        onCheckedChange = onSetNotifMirror
+                    )
+                    SettingSwitchRow("Low Phone Battery Pod Alert", "Warn on pod below 15% phone charge", settings.lowBatteryAlertEnabled, onSetLowBatteryAlert)
 
-                    if (settings.notifMirrorEnabled) {
-                        OutlinedTextField(
-                            value = packagesDraft,
-                            onValueChange = { packagesDraft = it },
-                            label = { Text("Allowed Notification Packages (CSV)") },
+                    if (settings.notifMirrorEnabled || settings.callAlertEnabled) {
+                        val allowedLabels = remember(settings.allowedNotifPackages, installedApps) {
+                            val byPkg = installedApps.associateBy { it.packageName }
+                            settings.allowedNotifPackages
+                                .map { pkg -> byPkg[pkg]?.appName ?: InstalledAppsProvider.resolveAppLabel(context, pkg) }
+                                .sortedBy { it.lowercase() }
+                        }
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth()
-                        )
-                        TextButton(onClick = { onSaveAllowedPackages(packagesDraft) }, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text("Save Allowlist")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Allowed Notification Apps", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        text = "${settings.allowedNotifPackages.size} selected",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Text(
+                                    text = if (allowedLabels.isEmpty()) {
+                                        "No apps selected — all app notifications and third-party app calls are muted."
+                                    } else {
+                                        val preview = allowedLabels.take(3).joinToString(", ")
+                                        val extra = allowedLabels.size - 3
+                                        if (extra > 0) "$preview (+$extra more)" else preview
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        onRefreshInstalledApps()
+                                        showAppPicker = true
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                ) {
+                                    Text("Choose Allowed Apps")
+                                }
+                            }
                         }
                     }
                 }
@@ -177,6 +252,21 @@ fun SettingsScreen(
                                 selected = settings.podThemeMode == mode,
                                 onClick = { onSetPodThemeMode(mode) },
                                 label = { Text(if (mode == PodThemeMode.ALWAYS_DAY) "Always Day" else "Always Night") }
+                            )
+                        }
+                    }
+
+                    Text("Pod Clock Format", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            TimeFormatMode.SYSTEM_DEFAULT to "System",
+                            TimeFormatMode.HOUR_12 to "12-Hour",
+                            TimeFormatMode.HOUR_24 to "24-Hour"
+                        ).forEach { (mode, label) ->
+                            FilterChip(
+                                selected = settings.timeFormatMode == mode,
+                                onClick = { onSetTimeFormatMode(mode) },
+                                label = { Text(label) }
                             )
                         }
                     }

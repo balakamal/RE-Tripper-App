@@ -59,6 +59,7 @@ fun TripperAppScaffold(
     val permissionStatus by viewModel.permissionStatus.collectAsStateWithLifecycle()
     val otaState by viewModel.otaState.collectAsStateWithLifecycle()
     val networkCalls by viewModel.networkCalls.collectAsStateWithLifecycle()
+    val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
     val scannedDevices by viewModel.scannedDevices.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
     val discoveredServices by viewModel.discoveredServices.collectAsStateWithLifecycle()
@@ -144,15 +145,19 @@ fun TripperAppScaffold(
                         permissionStatus = permissionStatus,
                         otaState = otaState,
                         networkCalls = networkCalls,
+                        installedApps = installedApps,
                         onOpenNotificationListenerSettings = onOpenNotificationListenerSettings,
                         onOpenBatterySettings = onOpenBatterySettings,
                         onSetAutoConnect = viewModel::setAutoConnect,
                         onSetPodThemeMode = viewModel::setPodThemeMode,
+                        onSetTimeFormatMode = viewModel::setTimeFormatMode,
                         onSetThrottle = viewModel::setThrottleEnabled,
                         onSetLowBatteryAlert = viewModel::setLowBatteryAlert,
                         onSetCallAlert = viewModel::setCallAlert,
                         onSetNotifMirror = viewModel::setNotifMirror,
-                        onSaveAllowedPackages = viewModel::setAllowedPackages,
+                        onRefreshInstalledApps = viewModel::loadInstalledApps,
+                        onToggleAllowedPackage = viewModel::toggleAllowedPackage,
+                        onClearAllowedPackages = viewModel::clearAllowedPackages,
                         onSetChecksumMode = viewModel::setChecksumMode,
                         onRenamePod = viewModel::renamePod,
                         onSelectSavedPod = viewModel::selectSavedPod,

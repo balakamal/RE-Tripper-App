@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import com.tripperbridge.ble.BleConnectionState
 import com.tripperbridge.data.preferences.TripperSettings
 import com.tripperbridge.nav.NavigationState
+import com.tripperbridge.nav.NotificationTickerFormatter
 import com.tripperbridge.nav.PodAlertOverlay
 import com.tripperbridge.ota.OtaCheckState
 import com.tripperbridge.ota.OtaUpdateInfo
@@ -230,7 +231,8 @@ fun CockpitScreen(
             TripperPodMirror(
                 navigationState = navigationState,
                 activeAlert = activeAlert,
-                isNightPod = isNightPod
+                isNightPod = isNightPod,
+                timeFormatMode = settings.timeFormatMode
             )
         }
 
@@ -262,12 +264,42 @@ fun CockpitScreen(
                     )
                 }
                 Text(
-                    text = activeAlert?.displayBody
-                        ?: navigationState.instructionText.ifBlank { "Waiting for Google Maps turn-by-turn notification" },
+                    text = if (navigationState.isNavigating) {
+                        navigationState.instructionText.ifBlank { navigationState.maneuver.label }
+                    } else {
+                        activeAlert?.displayBody
+                            ?: "Waiting for Google Maps turn-by-turn notification"
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (navigationState.isNavigating && (navigationState.remainingDistanceText.isNotBlank() || navigationState.etaMinutes > 0)) {
+                    val summaryParts = buildList {
+                        if (navigationState.remainingDistanceText.isNotBlank()) add("${navigationState.remainingDistanceText} remaining")
+                        if (navigationState.etaMinutes > 0) add("ETA ${navigationState.etaMinutes} min")
+                    }.joinToString(" • ")
+                    Text(
+                        text = summaryParts,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (navigationState.isNavigating && activeAlert != null) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text(
+                            text = "Ticker: ${NotificationTickerFormatter.formatTickerText(activeAlert)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
                 if (settings.bondedMac == null) {
                     TextButton(onClick = onOpenDiagnostics, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text("Pair RE_DISP Pod in Sniffer")

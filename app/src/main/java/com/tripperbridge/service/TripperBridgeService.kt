@@ -21,6 +21,7 @@ import com.tripperbridge.ble.BleConnectionState
 import com.tripperbridge.ble.TripperProtocolSpec
 import com.tripperbridge.data.preferences.TripperSettings
 import com.tripperbridge.nav.NavigationStateHolder
+import com.tripperbridge.nav.NotificationTickerFormatter
 import com.tripperbridge.permissions.PermissionHelper
 import com.tripperbridge.protocol.PacketThrottler
 import com.tripperbridge.protocol.TripperProtocolEncoder
@@ -193,8 +194,9 @@ class TripperBridgeService : Service() {
             }
         }
 
-        // Navigation + Overlay stream -> 1 Hz Throttler -> BLE GATT Write Queue
+        // Navigation + Non-Interrupting Inline Ticker -> 1 Hz Throttler -> BLE GATT Write Queue
         scope.launch {
+            var wasShowingIdleAlert = false
             combine(
                 NavigationStateHolder.navigationState,
                 NavigationStateHolder.activeAlert,
@@ -204,7 +206,10 @@ class TripperBridgeService : Service() {
             }.collectLatest { (nav, alert, conn) ->
                 if (conn !is BleConnectionState.Connected) return@collectLatest
 
-                if (alert != null) {
+                // Only use CMD_ALERT (0x04) when navigation is idle; during active navigation
+                // alerts ride inside CMD_NAV_MANEUVER's 24-byte text ticker without breaking turns.
+                if (alert != null && !nav.isNavigating) {
+                    wasShowingIdleAlert = true
                     val frame = TripperProtocolEncoder.encodeAlert(
                         alert = alert,
                         sequence = ++seq,
@@ -214,23 +219,36 @@ class TripperBridgeService : Service() {
                     return@collectLatest
                 }
 
+                if (wasShowingIdleAlert) {
+                    wasShowingIdleAlert = false
+                    throttler.reset()
+                }
+
+                val effectiveNav = NotificationTickerFormatter.applyToNavigation(nav, alert)
                 val shouldSend = if (currentSettings.throttleEnabled) {
-                    throttler.shouldSend(nav)
+                    throttler.shouldSend(effectiveNav)
                 } else {
                     true
                 }
 
                 if (shouldSend) {
                     val frame = TripperProtocolEncoder.encodeNavigation(
-                        state = nav,
+                        state = effectiveNav,
                         sequence = ++seq,
                         checksumMode = currentSettings.checksumMode
                     )
+                    val note = when {
+                        effectiveNav.isNavigating && alert != null ->
+                            "${effectiveNav.maneuver.label} ${effectiveNav.distanceText} (${alert.displayTitle})"
+                        effectiveNav.isNavigating ->
+                            "${effectiveNav.maneuver.label} ${effectiveNav.distanceText}"
+                        else -> "Clear Pod"
+                    }
                     val ok = container.gattClient.writePayload(
                         payload = frame,
-                        note = if (nav.isNavigating) "${nav.maneuver.label} ${nav.distanceText}" else "Clear Pod"
+                        note = note
                     )
-                    if (ok && nav.isNavigating) {
+                    if (ok && effectiveNav.isNavigating) {
                         container.rideLogger.onManeuverTransmitted(conn.rssi)
                     }
                 }

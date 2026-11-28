@@ -8,6 +8,7 @@ sealed interface PodAlertOverlay {
 
     data class IncomingCall(
         val callerName: String,
+        val packageName: String = "",
         val isOngoing: Boolean = true,
         override val createdAtMs: Long = System.currentTimeMillis()
     ) : PodAlertOverlay {
@@ -20,6 +21,7 @@ sealed interface PodAlertOverlay {
         val packageName: String,
         val senderOrTitle: String,
         val snippet: String,
+        val appLabel: String = "",
         val expiresAtMs: Long = System.currentTimeMillis() + 5_000L,
         override val createdAtMs: Long = System.currentTimeMillis()
     ) : PodAlertOverlay {
@@ -30,6 +32,7 @@ sealed interface PodAlertOverlay {
 
     data class LowBattery(
         val percent: Int,
+        val expiresAtMs: Long = System.currentTimeMillis() + 6_000L,
         override val createdAtMs: Long = System.currentTimeMillis()
     ) : PodAlertOverlay {
         override val priority: Int = 25

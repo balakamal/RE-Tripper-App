@@ -47,15 +47,23 @@ object NavigationStateHolder {
         }
     }
 
-    fun clearCallAlert() {
-        if (_activeAlert.value is PodAlertOverlay.IncomingCall) {
+    fun clearCallAlert(packageName: String? = null) {
+        val current = _activeAlert.value
+        if (current is PodAlertOverlay.IncomingCall &&
+            (packageName == null || current.packageName.isBlank() || current.packageName == packageName)
+        ) {
             _activeAlert.value = null
         }
     }
 
     fun clearExpiredAlert(nowMs: Long = System.currentTimeMillis()) {
         val current = _activeAlert.value
-        if (current is PodAlertOverlay.PhoneNotification && nowMs >= current.expiresAtMs) {
+        val expired = when (current) {
+            is PodAlertOverlay.PhoneNotification -> nowMs >= current.expiresAtMs
+            is PodAlertOverlay.LowBattery -> nowMs >= current.expiresAtMs
+            else -> false
+        }
+        if (expired) {
             _activeAlert.value = null
         }
     }

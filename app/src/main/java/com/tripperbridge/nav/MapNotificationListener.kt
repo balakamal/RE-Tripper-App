@@ -8,6 +8,7 @@ import android.graphics.drawable.Icon
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.graphics.createBitmap
+import com.tripperbridge.data.apps.InstalledAppsProvider
 import com.tripperbridge.data.preferences.TripperPreferences
 import com.tripperbridge.data.preferences.TripperSettings
 import kotlinx.coroutines.CoroutineScope
@@ -16,17 +17,74 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
+
+enum class NotificationDecision {
+    IGNORE,
+    GOOGLE_MAPS_NAV,
+    INCOMING_CALL,
+    ALLOWED_APP_MESSAGE
+}
+
+object NotificationFilterPolicy {
+    private val IGNORED_CATEGORIES = setOf(
+        Notification.CATEGORY_PROGRESS,
+        Notification.CATEGORY_SERVICE,
+        Notification.CATEGORY_TRANSPORT
+    )
+
+    fun classify(
+        selfPackageName: String,
+        sbnPackageName: String,
+        flags: Int,
+        category: String?,
+        hasProgressBar: Boolean,
+        isNativeDialer: Boolean,
+        settings: TripperSettings
+    ): NotificationDecision {
+        if (sbnPackageName == selfPackageName) return NotificationDecision.IGNORE
+        if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0) return NotificationDecision.IGNORE
+        if (sbnPackageName == MapNotificationListener.GOOGLE_MAPS_PACKAGE) {
+            return NotificationDecision.GOOGLE_MAPS_NAV
+        }
+
+        if (category == Notification.CATEGORY_CALL) {
+            val allowedCall = settings.callAlertEnabled &&
+                (isNativeDialer || sbnPackageName in settings.allowedNotifPackages)
+            return if (allowedCall) NotificationDecision.INCOMING_CALL else NotificationDecision.IGNORE
+        }
+
+        if ((flags and Notification.FLAG_ONGOING_EVENT) != 0) return NotificationDecision.IGNORE
+        if ((flags and Notification.FLAG_FOREGROUND_SERVICE) != 0) return NotificationDecision.IGNORE
+        if (hasProgressBar || category in IGNORED_CATEGORIES) return NotificationDecision.IGNORE
+
+        return if (settings.notifMirrorEnabled && sbnPackageName in settings.allowedNotifPackages) {
+            NotificationDecision.ALLOWED_APP_MESSAGE
+        } else {
+            NotificationDecision.IGNORE
+        }
+    }
+}
 
 class MapNotificationListener : NotificationListenerService() {
 
     companion object {
         const val GOOGLE_MAPS_PACKAGE = "com.google.android.apps.maps"
+        private const val ALERT_DEDUP_WINDOW_MS = 3_000L
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var preferences: TripperPreferences
+    private val appLabelCache = ConcurrentHashMap<String, String>()
+
     @Volatile
     private var settings = TripperSettings()
+
+    @Volatile
+    private var lastAlertSignature: String = ""
+
+    @Volatile
+    private var lastAlertPostedAtMs: Long = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -43,16 +101,26 @@ class MapNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val notification = sbn.notification ?: return
-        if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
+        val extras = notification.extras
+        val hasProgress = extras != null && extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0) > 0
+        val isNativeDialer = notification.category == Notification.CATEGORY_CALL &&
+            InstalledAppsProvider.isNativeDialerPackage(applicationContext, sbn.packageName)
 
-        when {
-            sbn.packageName == GOOGLE_MAPS_PACKAGE -> handleGoogleMapsNotification(notification)
-            notification.category == Notification.CATEGORY_CALL && settings.callAlertEnabled -> {
-                handleCallNotification(notification)
-            }
-            settings.notifMirrorEnabled && sbn.packageName in settings.allowedNotifPackages -> {
-                handleAllowlistedNotification(sbn.packageName, notification)
-            }
+        when (
+            NotificationFilterPolicy.classify(
+                selfPackageName = packageName,
+                sbnPackageName = sbn.packageName,
+                flags = notification.flags,
+                category = notification.category,
+                hasProgressBar = hasProgress,
+                isNativeDialer = isNativeDialer,
+                settings = settings
+            )
+        ) {
+            NotificationDecision.GOOGLE_MAPS_NAV -> handleGoogleMapsNotification(notification)
+            NotificationDecision.INCOMING_CALL -> handleCallNotification(sbn.packageName, notification)
+            NotificationDecision.ALLOWED_APP_MESSAGE -> handleAllowlistedNotification(sbn.packageName, notification)
+            NotificationDecision.IGNORE -> Unit
         }
     }
 
@@ -64,7 +132,7 @@ class MapNotificationListener : NotificationListenerService() {
                 NavigationStateHolder.clearNavigation()
             }
             notification.category == Notification.CATEGORY_CALL -> {
-                NavigationStateHolder.clearCallAlert()
+                NavigationStateHolder.clearCallAlert(sbn.packageName)
             }
         }
     }
@@ -83,6 +151,7 @@ class MapNotificationListener : NotificationListenerService() {
         val parsedDistance = DistanceParser.parseDistance(title.ifEmpty { bigText })
         val etaSource = subText.ifEmpty { bigText }
         val etaMinutes = DistanceParser.parseEtaMinutes(etaSource)
+        val remainingDistanceText = DistanceParser.parseRemainingDistance(etaSource)
 
         val instruction = text.ifEmpty { title }
         val iconBitmap = extractLargeIconBitmap(notification)
@@ -103,6 +172,7 @@ class MapNotificationListener : NotificationListenerService() {
                 distanceValueTenths = parsedDistance.valueTenths,
                 distanceUnit = parsedDistance.unit,
                 instructionText = instruction,
+                remainingDistanceText = remainingDistanceText,
                 etaText = etaSource,
                 etaMinutes = etaMinutes,
                 classifierConfidence = classification.confidence,
@@ -112,30 +182,46 @@ class MapNotificationListener : NotificationListenerService() {
         )
     }
 
-    private fun handleCallNotification(notification: Notification) {
+    private fun handleCallNotification(pkg: String, notification: Notification) {
         val extras = notification.extras ?: return
         val callerName = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         if (callerName.isNotBlank()) {
             NavigationStateHolder.postAlert(
                 PodAlertOverlay.IncomingCall(
                     callerName = callerName,
+                    packageName = pkg,
                     isOngoing = (notification.flags and Notification.FLAG_ONGOING_EVENT) != 0
                 )
             )
         }
     }
 
-    private fun handleAllowlistedNotification(packageName: String, notification: Notification) {
+    private fun handleAllowlistedNotification(pkg: String, notification: Notification) {
         val extras = notification.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val body = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
         if (title.isBlank() && body.isBlank()) return
 
+        val now = System.currentTimeMillis()
+        val signature = "$pkg|$title|$body"
+        if (signature == lastAlertSignature && now - lastAlertPostedAtMs < ALERT_DEDUP_WINDOW_MS) {
+            return
+        }
+        lastAlertSignature = signature
+        lastAlertPostedAtMs = now
+
+        val appLabel = appLabelCache.getOrPut(pkg) {
+            InstalledAppsProvider.resolveAppLabel(applicationContext, pkg)
+        }
+
         NavigationStateHolder.postAlert(
             PodAlertOverlay.PhoneNotification(
-                packageName = packageName,
+                packageName = pkg,
                 senderOrTitle = title,
-                snippet = body
+                snippet = body,
+                appLabel = appLabel,
+                expiresAtMs = now + 5_000L,
+                createdAtMs = now
             )
         )
     }
