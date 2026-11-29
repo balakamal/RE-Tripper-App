@@ -52,6 +52,7 @@ class TripperMainViewModel(application: Application) : AndroidViewModel(applicat
     )
 
     val connectionState: StateFlow<BleConnectionState> = container.gattClient.connectionState
+    val bondState: StateFlow<Int> = container.gattClient.bondState
     val isBridgeRunning: StateFlow<Boolean> = TripperBridgeService.isRunning
     val navigationState: StateFlow<NavigationState> = NavigationStateHolder.navigationState
     val activeAlert: StateFlow<PodAlertOverlay?> = NavigationStateHolder.activeAlert
@@ -146,6 +147,10 @@ class TripperMainViewModel(application: Application) : AndroidViewModel(applicat
         if (isBridgeRunning.value) {
             TripperBridgeService.stopBridge(getApplication())
         }
+    }
+
+    fun requestBond() {
+        container.gattClient.requestBond()
     }
 
     fun forgetPod(mac: String) {

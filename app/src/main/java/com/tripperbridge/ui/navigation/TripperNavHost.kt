@@ -52,6 +52,7 @@ fun TripperAppScaffold(
 
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
+    val bondState by viewModel.bondState.collectAsStateWithLifecycle()
     val isBridgeRunning by viewModel.isBridgeRunning.collectAsStateWithLifecycle()
     val navigationState by viewModel.navigationState.collectAsStateWithLifecycle()
     val activeAlert by viewModel.activeAlert.collectAsStateWithLifecycle()
@@ -123,6 +124,7 @@ fun TripperAppScaffold(
                     )
                     TripperTab.SNIFFER -> DiagnosticsScreen(
                         connectionState = connectionState,
+                        bondState = bondState,
                         bondedMac = settings.bondedMac,
                         scannedDevices = scannedDevices,
                         isScanning = isScanning,
@@ -133,6 +135,7 @@ fun TripperAppScaffold(
                         onStopScan = viewModel::stopScan,
                         onConnectPod = viewModel::selectAndConnectPod,
                         onDisconnectPod = viewModel::disconnectPod,
+                        onRequestBond = viewModel::requestBond,
                         onForgetPod = viewModel::forgetPod,
                         onSendRawHex = viewModel::sendRawHex,
                         onSendPreset = viewModel::sendProbePreset,

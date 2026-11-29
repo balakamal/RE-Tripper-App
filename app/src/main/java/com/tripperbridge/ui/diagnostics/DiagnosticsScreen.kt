@@ -2,6 +2,7 @@ package com.tripperbridge.ui.diagnostics
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.bluetooth.BluetoothDevice
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -61,6 +62,7 @@ import java.util.UUID
 @Composable
 fun DiagnosticsScreen(
     connectionState: BleConnectionState,
+    bondState: Int,
     bondedMac: String?,
     scannedDevices: List<ScannedPodDevice>,
     isScanning: Boolean,
@@ -71,6 +73,7 @@ fun DiagnosticsScreen(
     onStopScan: () -> Unit,
     onConnectPod: (mac: String, name: String) -> Unit,
     onDisconnectPod: () -> Unit,
+    onRequestBond: () -> Unit,
     onForgetPod: (mac: String) -> Unit,
     onSendRawHex: (hex: String, targetCharUuid: UUID) -> Boolean,
     onSendPreset: (preset: String, targetCharUuid: UUID) -> Unit,
@@ -104,8 +107,14 @@ fun DiagnosticsScreen(
             Text("BLE GATT & Packet Sniffer", style = MaterialTheme.typography.headlineSmall)
             Text(
                 text = when (connectionState) {
-                    is BleConnectionState.Connected ->
-                        "Connected: ${connectionState.name} (${connectionState.mac}) • MTU ${connectionState.mtu} • ${connectionState.rssi ?: "--"} dBm"
+                    is BleConnectionState.Connected -> {
+                        val bondLabel = when (bondState) {
+                            BluetoothDevice.BOND_BONDED -> "Bonded"
+                            BluetoothDevice.BOND_BONDING -> "Pairing…"
+                            else -> "Unbonded"
+                        }
+                        "Connected: ${connectionState.name} (${connectionState.mac}) • $bondLabel • MTU ${connectionState.mtu} • ${connectionState.rssi ?: "--"} dBm"
+                    }
                     is BleConnectionState.Connecting -> "Connecting to ${connectionState.mac}…"
                     is BleConnectionState.Reconnecting -> "Reconnecting (${connectionState.reason})…"
                     is BleConnectionState.DiscoveringServices -> "Discovering GATT Services…"
@@ -121,6 +130,15 @@ fun DiagnosticsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    if (connectionState is BleConnectionState.Connected && bondState != BluetoothDevice.BOND_BONDED) {
+                        OutlinedButton(
+                            onClick = onRequestBond,
+                            enabled = bondState != BluetoothDevice.BOND_BONDING,
+                            modifier = Modifier.heightIn(min = 44.dp)
+                        ) {
+                            Text(if (bondState == BluetoothDevice.BOND_BONDING) "Pairing…" else "Pair / Bond")
+                        }
+                    }
                     if (connectionState !is BleConnectionState.Disconnected) {
                         OutlinedButton(
                             onClick = onDisconnectPod,

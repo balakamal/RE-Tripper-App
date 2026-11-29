@@ -87,6 +87,9 @@ class TripperGattClient(
     private val _connectionState = MutableStateFlow<BleConnectionState>(BleConnectionState.Disconnected)
     val connectionState: StateFlow<BleConnectionState> = _connectionState.asStateFlow()
 
+    private val _bondState = MutableStateFlow(BluetoothDevice.BOND_NONE)
+    val bondState: StateFlow<Int> = _bondState.asStateFlow()
+
     private val _discoveredServices = MutableStateFlow<List<DiscoveredServiceInfo>>(emptyList())
     val discoveredServices: StateFlow<List<DiscoveredServiceInfo>> = _discoveredServices.asStateFlow()
 
@@ -110,6 +113,7 @@ class TripperGattClient(
     private var reconnectJob: Job? = null
     private val discoveryStarted = AtomicBoolean(false)
     private var bondReceiverRegistered = false
+    private var bondAttemptedForCurrentConnection = false
 
     private val bondReceiver = object : BroadcastReceiver() {
         @SuppressLint("MissingPermission")
@@ -131,6 +135,7 @@ class TripperGattClient(
                     if (device.address != currentMac) return
 
                     val bondState = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)
+                    _bondState.value = bondState
                     val prevState = intent.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, BluetoothDevice.BOND_NONE)
                     val reason = intent.getIntExtra("android.bluetooth.device.extra.REASON", -1)
                     val reasonText = if (reason >= 0) " reason=${unbondReasonName(reason)}($reason)" else ""
@@ -243,6 +248,7 @@ class TripperGattClient(
                 currentMtu = 23
 
                 _connectionState.value = BleConnectionState.DiscoveringServices(mac, currentName)
+                _bondState.value = gatt.device.bondState
                 emitSysLog("Connected to $mac (status=$status), bondState=${gatt.device.bondState}")
 
                 if (!PermissionHelper.hasBlePermissions(context)) {
@@ -378,6 +384,11 @@ class TripperGattClient(
             if (PermissionHelper.hasBlePermissions(context)) {
                 runCatching { gatt.readRemoteRssi() }
                 scope.launch { enablePodNotifications(gatt) }
+                if (gatt.device.bondState == BluetoothDevice.BOND_NONE && !bondAttemptedForCurrentConnection) {
+                    bondAttemptedForCurrentConnection = true
+                    val initiated = runCatching { gatt.device.createBond() }.getOrDefault(false)
+                    emitSysLog("Device unbonded (BOND_NONE); createBond() initiated=$initiated")
+                }
             }
         }
 
@@ -463,6 +474,7 @@ class TripperGattClient(
         directRetryCount = 0
         hasConnectedOnce = false
         userRequestedDisconnect = false
+        bondAttemptedForCurrentConnection = false
         reconnectJob?.cancel()
 
         currentMac = mac
@@ -502,6 +514,7 @@ class TripperGattClient(
         }
 
         emitSysLog("Connecting to $name ($mac) autoConnect=$useAutoConnect bondState=${device.bondState}")
+        _bondState.value = device.bondState
         val newGatt = device.connectGatt(context, useAutoConnect, gattCallback, BluetoothDevice.TRANSPORT_LE)
         if (newGatt == null) {
             _connectionState.value = BleConnectionState.Error("connectGatt returned null")
@@ -542,11 +555,40 @@ class TripperGattClient(
 
     fun disconnect() {
         userRequestedDisconnect = true
+        bondAttemptedForCurrentConnection = false
         connectTimeoutJob?.cancel()
         mtuFallbackJob?.cancel()
         reconnectJob?.cancel()
         disconnectInternal()
+        _bondState.value = BluetoothDevice.BOND_NONE
         _connectionState.value = BleConnectionState.Disconnected
+    }
+
+    @SuppressLint("MissingPermission")
+    fun requestBond(): Boolean {
+        if (!PermissionHelper.hasBlePermissions(context)) {
+            emitSysLog("Bond skipped: missing BLE permissions")
+            return false
+        }
+        val device = gatt?.device ?: currentMac?.let { mac ->
+            runCatching { bluetoothManager?.adapter?.getRemoteDevice(mac) }.getOrNull()
+        }
+        if (device == null) {
+            emitSysLog("Bond skipped: no target pod selected")
+            return false
+        }
+        _bondState.value = device.bondState
+        if (device.bondState == BluetoothDevice.BOND_BONDED) {
+            emitSysLog("Pod ${device.address} is already bonded")
+            return true
+        }
+        if (device.bondState == BluetoothDevice.BOND_BONDING) {
+            emitSysLog("Pairing already in progress for ${device.address}")
+            return true
+        }
+        val initiated = runCatching { device.createBond() }.getOrDefault(false)
+        emitSysLog("Manual createBond() initiated=$initiated for ${device.address}")
+        return initiated
     }
 
     @SuppressLint("MissingPermission")
