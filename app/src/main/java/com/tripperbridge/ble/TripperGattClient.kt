@@ -6,6 +6,9 @@ import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothGattServer
+import android.bluetooth.BluetoothGattServerCallback
+import android.bluetooth.BluetoothGattService
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothStatusCodes
@@ -91,6 +94,8 @@ class TripperGattClient(
     val packetLogs: SharedFlow<PacketLogEntry> = _packetLogs.asSharedFlow()
 
     private var gatt: BluetoothGatt? = null
+    private var gattServer: BluetoothGattServer? = null
+    private var gattServerReady = false
     private var currentMac: String? = null
     private var currentName: String = TripperProtocolSpec.DEVICE_NAME_PREFIX
     private var currentMtu: Int = 23
@@ -167,6 +172,54 @@ class TripperGattClient(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    private val gattServerCallback = object : BluetoothGattServerCallback() {
+        override fun onServiceAdded(status: Int, service: BluetoothGattService) {
+            gattServerReady = (status == BluetoothGatt.GATT_SUCCESS)
+            emitSysLog("Local Wireless UART GATT server ready (status=$status, svc=${service.uuid})")
+        }
+
+        override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
+            if (device.address == currentMac) {
+                emitSysLog("GATT server link ${device.address}: status=$status state=$newState")
+            }
+        }
+
+        @SuppressLint("MissingPermission")
+        override fun onCharacteristicWriteRequest(
+            device: BluetoothDevice,
+            requestId: Int,
+            characteristic: BluetoothGattCharacteristic,
+            preparedWrite: Boolean,
+            responseNeeded: Boolean,
+            offset: Int,
+            value: ByteArray?
+        ) {
+            val bytes = value?.copyOf() ?: byteArrayOf()
+            _packetLogs.tryEmit(
+                PacketLogEntry(
+                    direction = PacketLogEntry.Direction.RX,
+                    characteristicUuid = characteristic.uuid,
+                    payload = bytes,
+                    note = "Pod RX (${device.address})"
+                )
+            )
+            if (responseNeeded && PermissionHelper.hasBlePermissions(context)) {
+                runCatching {
+                    gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, bytes)
+                }
+            }
+        }
+
+        @SuppressLint("MissingPermission")
+        override fun onExecuteWrite(device: BluetoothDevice, requestId: Int, execute: Boolean) {
+            if (PermissionHelper.hasBlePermissions(context)) {
+                runCatching {
+                    gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, null)
                 }
             }
         }
@@ -405,6 +458,7 @@ class TripperGattClient(
         }
 
         ensureBondReceiverRegistered()
+        ensureWirelessUartGattServer()
         wantAutoConnect = autoConnect
         directRetryCount = 0
         hasConnectedOnce = false
@@ -580,12 +634,14 @@ class TripperGattClient(
 
     @SuppressLint("MissingPermission")
     private suspend fun enablePodNotifications(activeGatt: BluetoothGatt) {
+        val serviceChangedUuid = UUID.fromString("00002a05-0000-1000-8000-00805f9b34fb")
         val notifyChars = activeGatt.services.flatMap { it.characteristics }.filter {
-            (it.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY) != 0 ||
-                (it.properties and BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0
+            it.uuid != serviceChangedUuid &&
+                ((it.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY) != 0 ||
+                    (it.properties and BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0)
         }
         if (notifyChars.isEmpty()) {
-            emitSysLog("No notify/indicate characteristics found on pod")
+            emitSysLog("No custom notify/indicate characteristics on pod (using local Wireless UART GATT server for RX)")
             return
         }
 
@@ -618,6 +674,34 @@ class TripperGattClient(
                 (it.properties and BluetoothGattCharacteristic.PROPERTY_WRITE) != 0 ||
                     (it.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0
             }
+
+    @SuppressLint("MissingPermission")
+    private fun ensureWirelessUartGattServer() {
+        if (gattServer != null && gattServerReady) return
+        if (!PermissionHelper.hasBlePermissions(context)) return
+        val manager = bluetoothManager ?: return
+        runCatching {
+            val server = gattServer ?: manager.openGattServer(context, gattServerCallback) ?: return
+            gattServer = server
+            if (server.getService(TripperProtocolSpec.TRIPPER_SERVICE_UUID) == null) {
+                val service = BluetoothGattService(
+                    TripperProtocolSpec.TRIPPER_SERVICE_UUID,
+                    BluetoothGattService.SERVICE_TYPE_PRIMARY
+                )
+                val uartChar = BluetoothGattCharacteristic(
+                    TripperProtocolSpec.NAV_WRITE_CHAR_UUID,
+                    BluetoothGattCharacteristic.PROPERTY_WRITE or BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE,
+                    BluetoothGattCharacteristic.PERMISSION_WRITE
+                )
+                service.addCharacteristic(uartChar)
+                server.addService(service)
+            } else {
+                gattServerReady = true
+            }
+        }.onFailure { err ->
+            emitSysLog("Failed to start local Wireless UART GATT server: ${err.message}")
+        }
+    }
 
     private fun ensureBondReceiverRegistered() {
         if (bondReceiverRegistered) return
