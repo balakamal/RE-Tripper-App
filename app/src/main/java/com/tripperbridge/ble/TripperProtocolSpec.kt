@@ -10,11 +10,11 @@ import java.util.UUID
 object TripperProtocolSpec {
     const val DEVICE_NAME_PREFIX = "RE_DISP"
 
-    // TODO(btatt): Replace placeholder UUIDs with exact 128-bit UUIDs from Wireshark btatt discovery
-    val TRIPPER_SERVICE_UUID: UUID = UUID.fromString("0000FFA0-0000-1000-8000-00805F9B34FB")
-    val NAV_WRITE_CHAR_UUID: UUID = UUID.fromString("0000FFA1-0000-1000-8000-00805F9B34FB")
-    val POD_NOTIFY_CHAR_UUID: UUID = UUID.fromString("0000FFA2-0000-1000-8000-00805F9B34FB")
-    val THEME_CHAR_UUID: UUID = UUID.fromString("0000FFA3-0000-1000-8000-00805F9B34FB")
+    // NXP Wireless UART GATT service & stream characteristic discovered on Classic 350 RE_DISP
+    val TRIPPER_SERVICE_UUID: UUID = UUID.fromString("01FF0100-BA5E-F4EE-5CA1-EB1E5E4B1CE0")
+    val NAV_WRITE_CHAR_UUID: UUID = UUID.fromString("01FF0101-BA5E-F4EE-5CA1-EB1E5E4B1CE0")
+    val POD_NOTIFY_CHAR_UUID: UUID = UUID.fromString("01FF0101-BA5E-F4EE-5CA1-EB1E5E4B1CE0")
+    val THEME_CHAR_UUID: UUID = UUID.fromString("01FF0101-BA5E-F4EE-5CA1-EB1E5E4B1CE0")
     val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805F9B34FB")
 
     // Frame header & command bytes (placeholders ready for btatt verification)

@@ -166,8 +166,6 @@ class TripperBridgeService : Service() {
                     wasConnected = true
                     throttler.reset()
                     container.rideLogger.onPodConnected(state.mac, state.name, state.rssi)
-                    val handshake = TripperProtocolEncoder.encodeHandshake(checksumMode = currentSettings.checksumMode)
-                    container.gattClient.writePayload(handshake, note = "Handshake")
                 } else if (state !is BleConnectionState.Connected && state !is BleConnectionState.DiscoveringServices && wasConnected) {
                     wasConnected = false
                     container.rideLogger.onPodDisconnected()
@@ -178,7 +176,9 @@ class TripperBridgeService : Service() {
         // Theme switching observer (Day/Night pod dial)
         scope.launch {
             container.themeController.isNightPod.collectLatest { isNight ->
-                if (container.gattClient.connectionState.value is BleConnectionState.Connected) {
+                if (container.gattClient.connectionState.value is BleConnectionState.Connected &&
+                    NavigationStateHolder.navigationState.value.isNavigating
+                ) {
                     val frame = TripperProtocolEncoder.encodeTheme(isNight, currentSettings.checksumMode)
                     container.gattClient.writePayload(
                         payload = frame,
@@ -214,6 +214,7 @@ class TripperBridgeService : Service() {
         scope.launch {
             var wasShowingIdleAlert = false
             var lastIdleAlertWindow: String? = null
+            var wasNavigating = false
             combine(
                 NavigationStateHolder.navigationState,
                 NavigationStateHolder.activeAlert,
@@ -257,6 +258,13 @@ class TripperBridgeService : Service() {
                 }
 
                 val effectiveNav = NotificationTickerFormatter.applyToNavigation(nav, alert, step)
+                // Do not send unsolicited Clear Pod frames on initial idle connect;
+                // only transmit when actively navigating or when transitioning out of navigation.
+                if (!effectiveNav.isNavigating && !wasNavigating) {
+                    return@collectLatest
+                }
+                wasNavigating = effectiveNav.isNavigating
+
                 val shouldSend = if (currentSettings.throttleEnabled) {
                     throttler.shouldSend(effectiveNav)
                 } else {

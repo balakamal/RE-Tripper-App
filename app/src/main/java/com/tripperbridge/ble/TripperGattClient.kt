@@ -72,7 +72,6 @@ class TripperGattClient(
 ) {
     companion object {
         private const val DIRECT_CONNECT_TIMEOUT_MS = 12_000L
-        private const val BOND_TIMEOUT_MS = 25_000L
         private const val MTU_TIMEOUT_MS = 2_000L
         private const val RECONNECT_DELAY_MS = 2_500L
         private const val GATT_CLOSE_SETTLE_MS = 300L
@@ -98,15 +97,14 @@ class TripperGattClient(
     private var currentRssi: Int? = null
     private var wantAutoConnect: Boolean = true
     private var userRequestedDisconnect = false
+    private var hasConnectedOnce = false
     private var directRetryCount = 0
 
     private var connectTimeoutJob: Job? = null
-    private var bondTimeoutJob: Job? = null
     private var mtuFallbackJob: Job? = null
     private var reconnectJob: Job? = null
     private val discoveryStarted = AtomicBoolean(false)
     private var bondReceiverRegistered = false
-    private var bondAttemptedThisSession = false
 
     private val bondReceiver = object : BroadcastReceiver() {
         @SuppressLint("MissingPermission")
@@ -139,7 +137,6 @@ class TripperGattClient(
                             emitSysLog("PAIRING in progress — enter 6-digit PIN shown on Tripper Pod")
                         }
                         BluetoothDevice.BOND_BONDED -> {
-                            bondTimeoutJob?.cancel()
                             val activeGatt = gatt
                             if (activeGatt != null && _connectionState.value is BleConnectionState.Connected && PermissionHelper.hasBlePermissions(context)) {
                                 scope.launch {
@@ -156,8 +153,6 @@ class TripperGattClient(
                         }
                         BluetoothDevice.BOND_NONE -> {
                             if (prevState == BluetoothDevice.BOND_BONDING && !userRequestedDisconnect) {
-                                bondTimeoutJob?.cancel()
-                                // Only trigger a GATT connect if we don't already have an active GATT connection
                                 if (gatt == null) {
                                     emitSysLog("PAIRING failed/rejected ($reasonText); attempting direct GATT connect without bond")
                                     scope.launch {
@@ -180,11 +175,16 @@ class TripperGattClient(
     private val gattCallback = object : BluetoothGattCallback() {
         @SuppressLint("MissingPermission")
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+            if (gatt !== this@TripperGattClient.gatt) {
+                closeGattSilently(gatt)
+                return
+            }
             val mac = gatt.device.address
             if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                 connectTimeoutJob?.cancel()
                 reconnectJob?.cancel()
                 directRetryCount = 0
+                hasConnectedOnce = true
                 userRequestedDisconnect = false
                 discoveryStarted.set(false)
                 currentMtu = 23
@@ -195,13 +195,6 @@ class TripperGattClient(
                 if (!PermissionHelper.hasBlePermissions(context)) {
                     _connectionState.value = BleConnectionState.Error("Missing Bluetooth permissions")
                     return
-                }
-
-                // Only trigger createBond() here if we didn't already attempt bonding this session
-                if (gatt.device.bondState == BluetoothDevice.BOND_NONE && !bondAttemptedThisSession) {
-                    bondAttemptedThisSession = true
-                    emitSysLog("PAIRING: Device $mac not bonded on connect; initiating createBond()")
-                    runCatching { gatt.device.createBond() }
                 }
 
                 // Android BLE allows only ONE async GATT operation at a time:
@@ -246,18 +239,16 @@ class TripperGattClient(
                     emitSysLog("Link lost ($mac, status=$status); retrying direct connect ($directRetryCount/$MAX_DIRECT_RETRIES)")
                     _connectionState.value = BleConnectionState.Reconnecting(mac, currentName, "GATT status $status")
                     scheduleReconnect(mac, currentName, useAutoConnect = false)
-                } else if (wantAutoConnect) {
+                } else if (wantAutoConnect && hasConnectedOnce) {
                     val isBonded = runCatching {
                         bluetoothManager?.adapter?.getRemoteDevice(mac)?.bondState == BluetoothDevice.BOND_BONDED
                     }.getOrDefault(false)
-                    if (isBonded) {
-                        emitSysLog("Link lost ($mac, status=$status); switching to background autoConnect")
-                        _connectionState.value = BleConnectionState.Reconnecting(mac, currentName, "Waiting for pod (status $status)")
-                        scheduleReconnect(mac, currentName, useAutoConnect = true)
-                    } else {
-                        emitSysLog("Connection failed ($mac, status=$status) while unbonded; cycle ignition & retry")
-                        _connectionState.value = BleConnectionState.Error("Pod link timed out (status $status) — cycle ignition & retry")
-                    }
+                    emitSysLog("Link lost ($mac, status=$status); reconnecting (autoConnect=$isBonded)")
+                    _connectionState.value = BleConnectionState.Reconnecting(mac, currentName, "Waiting for pod (status $status)")
+                    scheduleReconnect(mac, currentName, useAutoConnect = isBonded)
+                } else if (wantAutoConnect) {
+                    emitSysLog("Connection failed ($mac, status=$status); cycle ignition & retry")
+                    _connectionState.value = BleConnectionState.Error("Pod link dropped (status $status) — cycle ignition & retry")
                 } else {
                     emitSysLog("Disconnected ($mac, status=$status)")
                     _connectionState.value = BleConnectionState.Error("BLE link failed (GATT status $status)")
@@ -317,6 +308,19 @@ class TripperGattClient(
             _discoveredServices.value = services
             _connectionState.value = BleConnectionState.Connected(mac, currentName, currentRssi, currentMtu)
             emitSysLog("Discovered ${services.size} GATT services on $mac")
+            services.forEach { svc ->
+                emitSysLog("  SVC ${svc.uuid}")
+                svc.characteristics.forEach { ch ->
+                    val props = buildList {
+                        if (ch.canRead) add("R")
+                        if (ch.canWrite) add("W")
+                        if (ch.canWriteNoResponse) add("W_NR")
+                        if (ch.canNotify) add("N")
+                        if (ch.canIndicate) add("I")
+                    }.joinToString("/")
+                    emitSysLog("    CHAR ${ch.uuid} [$props]")
+                }
+            }
 
             if (PermissionHelper.hasBlePermissions(context)) {
                 runCatching { gatt.readRemoteRssi() }
@@ -403,10 +407,9 @@ class TripperGattClient(
         ensureBondReceiverRegistered()
         wantAutoConnect = autoConnect
         directRetryCount = 0
-        bondAttemptedThisSession = false
+        hasConnectedOnce = false
         userRequestedDisconnect = false
         reconnectJob?.cancel()
-        bondTimeoutJob?.cancel()
 
         currentMac = mac
         currentName = name
@@ -415,28 +418,6 @@ class TripperGattClient(
         if (device == null) {
             _connectionState.value = BleConnectionState.Error("Invalid MAC address: $mac")
             return
-        }
-
-        // Classic 350 Tripper Pod (RE_DISP) requires BLE bonding (6-digit PIN) before GATT stays up.
-        // If unbonded, initiate createBond() first so Android exchanges SMP keys & prompts for PIN.
-        if (device.bondState == BluetoothDevice.BOND_NONE && !bondAttemptedThisSession) {
-            bondAttemptedThisSession = true
-            disconnectInternal()
-            _connectionState.value = BleConnectionState.Connecting(mac, name)
-            emitSysLog("Pod $mac is unbonded (bondState=10); initiating createBond() for PIN pairing")
-            val started = runCatching { device.createBond() }.getOrDefault(false)
-            if (started) {
-                bondTimeoutJob = scope.launch {
-                    delay(BOND_TIMEOUT_MS)
-                    if (!userRequestedDisconnect && currentMac == mac && device.bondState != BluetoothDevice.BOND_BONDED) {
-                        emitSysLog("Bonding timed out after ${BOND_TIMEOUT_MS / 1000}s; trying direct GATT connect")
-                        connectInternal(mac, name, useAutoConnect = false)
-                    }
-                }
-                return
-            } else {
-                emitSysLog("createBond() returned false; falling back to direct GATT connect")
-            }
         }
 
         // Always start with direct connect (autoConnect=false) so an explicit Connect / Start Bridge
@@ -508,7 +489,6 @@ class TripperGattClient(
     fun disconnect() {
         userRequestedDisconnect = true
         connectTimeoutJob?.cancel()
-        bondTimeoutJob?.cancel()
         mtuFallbackJob?.cancel()
         reconnectJob?.cancel()
         disconnectInternal()
